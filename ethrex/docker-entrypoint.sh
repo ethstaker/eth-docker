@@ -101,21 +101,23 @@ case "${NODE_TYPE}" in
       mainnet|sepolia)
         echo "Ethrex does not support full sync on ${NETWORK}. Running a snap sync node with best-effort backfill"
         echo "On mainnet, Ethrex can backfill to the Byzantium hard fork, not to genesis"
-        __sync="--syncmode snap --history.chain all"
+        __sync="--syncmode snap --history.chain all --history.retention all"
         ;;
       *)
         echo "There is no pre-merge history for ${NETWORK} network, running a full sync as requested"
-        __sync="--syncmode full"
+        # Without an explicit retention, Ethrex defaults to rolling expiry
+        __sync="--syncmode full --history.retention all"
         ;;
     esac
     ;;
   pre-merge-expiry)
     echo "Ethrex minimal node with pre-merge history expiry and snap sync"
-    __sync="--syncmode snap --history.chain postmerge"
+    __sync="--syncmode snap --history.chain postmerge --history.retention all"
     ;;
   rolling-expiry)
-    echo "Ethrex minimal node with snap sync. Blocks since the sync are kept, and do not expire"
-    __sync="--syncmode snap"
+    # cl-window is 33,024 epochs. It conflicts with --history.chain, so there is no backfill
+    echo "Ethrex minimal node with rolling history expiry, keeps ~5 months"
+    __sync="--syncmode snap --history.retention cl-window"
     ;;
   custom)
     echo "Ethrex default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""

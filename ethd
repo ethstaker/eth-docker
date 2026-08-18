@@ -3933,7 +3933,7 @@ __migrate_env() {
         __final_msg+="\nWARNING: Ethrex now backfills block history with EL_NODE_TYPE=${value}. On mainnet, backfilling to the merge"
         __final_msg+="\ntakes ~2 weeks and ~1 TB of additional space, and needs a 2 TB disk or larger. \"full\" needs more than that."
         __final_msg+="\nTo keep disk use as it is, set EL_NODE_TYPE=rolling-expiry in ${__env_file} before running \"${__me} up\"."
-        __final_msg+="\nOnce backfill has started, only a resync can free up the space again.\n"
+        __final_msg+="\nOnce backfill has started, only rolling expiry or a resync can free up the space again.\n"
       fi
       # Traefik v3.8.1 is the first v3.8 to accept the post-quantum curves in traefik-utils/tls.yml
       if [[ "${__source_ver}" -lt "80" && "${var}" = "TRAEFIK_TAG" && ! "${value}" =~ ^v3\.8(\.[0-9]+)?$ ]]; then
@@ -5445,9 +5445,6 @@ prune-history() {
           choices+=("pre-osaka" "Pre-Osaka expiry")
         fi
         ;;
-      *ethrex.yml*)
-        choices+=("rolling" "Minimal node, though not rolling expiry")
-        ;;
       *xone.yml*)  # no rolling-expiry support yet
         ;;
       *)
@@ -5571,12 +5568,14 @@ prune-history() {
         echo "Nothing to prune. Aborting."
         exit 0
       fi
-      # Ethrex never deletes history, only a resync frees up space
-      extra_msg="To switch to ${target} expiry requires a full resync, which should take 1-2 hours.\nYou can use https://rescuenode.com to keep attesting during resync."
-      if [[ "${target}" = "pre-merge" ]]; then
+      if [[ "${target}" = "rolling" ]]; then
+        extra_msg="${target} expiry does not require a resync. ${client} prunes in the background after a restart."
+        prune_marker="/var/lib/ethrex/minimal-node"
+      else  # Ethrex can only prune to a rolling window, not to the merge
+        extra_msg="To switch to ${target} expiry requires a full resync, which should take 1-2 hours.\nYou can use https://rescuenode.com to keep attesting during resync."
         extra_msg+="\nAfter the resync, ${client} backfills history to the merge in the background. On mainnet, this takes ~2 weeks."
+        prune_marker=""
       fi
-      prune_marker=""
       ;;
     *xone.yml*)
       client="xOne"
@@ -7230,10 +7229,6 @@ __query_4444() {
   local recent=""
   local recent_label=""
   case "${EXECUTION_CLIENT}" in
-    ethrex.yml)
-      recent="rolling-expiry"
-      recent_label="Minimal node, though not rolling expiry"
-      ;;
     besu.yml)
       recent="rolling-expiry"
       recent_label="Rolling expiry, keeps ~5 months (experimental)"
