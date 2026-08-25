@@ -5382,22 +5382,9 @@ prune-history() {
       *besu.yml*)
         choices+=("rolling" "Rolling expiry, keeps ~5 months (experimental)")
         ;;
-      *erigon.yml*)
-        choices+=("rolling" "Rolling expiry, keeps ~5 months")
+      *geth.yml*|*ethrex.yml*|*xone.yml*)  # no rolling-expiry support yet
         ;;
-      *nethermind.yml*)
-        choices+=("rolling" "Rolling expiry, keeps ~5 months")
-        ;;
-      *reth.yml*)
-        choices+=("rolling" "Rolling expiry, keeps ~5 months")
-        ;;
-      *geth.yml*)
-        ;;
-      *ethrex.yml*)
-        ;;
-      *xone.yml*)
-        ;;
-      *nimbus-el.yml*|*nimbus-unified.yml*)
+      *)
         choices+=("rolling" "Rolling expiry, keeps ~5 months")
         ;;
     esac
