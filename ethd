@@ -5440,11 +5440,6 @@ prune-history() {
       *besu.yml*)
         choices+=("rolling" "Rolling expiry, keeps ~5 months (experimental)")
         ;;
-      *geth.yml*)  # no rolling-expiry support yet
-        if [[ "${network}" =~ ^(mainnet|sepolia|hoodi)$ ]]; then
-          choices+=("pre-osaka" "Pre-Osaka expiry")
-        fi
-        ;;
       *ethrex.yml*)
         choices+=("rolling" "Minimal node, though not rolling expiry")
         ;;
@@ -5520,11 +5515,6 @@ prune-history() {
   case "${COMPOSE_FILE}" in
     *geth.yml*)
       client="Geth"
-      if [[ "${target}" = "rolling" ]]; then
-        echo "${target} expiry is not supported by ${client}, or ${__project_name} doesn't know how to configure it."
-        echo "Aborting."
-        exit 1
-      fi
       if [[ "${must_resync}" -eq 0 ]]; then
         extra_msg="History can be pruned by ${client} without requiring a full resync. You can observe pruning with \"./ethd logs -f execution\"."
         prune_marker="/var/lib/geth/prune-marker"
@@ -7226,7 +7216,7 @@ __query_4444() {
     return
   fi
 
-  # The least history the client offers: rolling, or pre-Osaka for Geth until it supports rolling
+  # The least history the client offers
   local recent=""
   local recent_label=""
   case "${EXECUTION_CLIENT}" in
@@ -7237,12 +7227,6 @@ __query_4444() {
     besu.yml)
       recent="rolling-expiry"
       recent_label="Rolling expiry, keeps ~5 months (experimental)"
-      ;;
-    geth.yml)
-      if [[ "${NETWORK}" =~ ^(mainnet|sepolia|hoodi)$ ]]; then
-        recent="pre-osaka-expiry"
-        recent_label="Pre-Osaka expiry"
-      fi
       ;;
     *)
       recent="rolling-expiry"
