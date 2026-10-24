@@ -43,6 +43,8 @@ jobs:
           # mode (MEV_BOOST=true) because it refuses per-key gas limits otherwise.
           # Optional: "env" adds VAR=value lines to .env, "cl_service" is the service serving the
           # beacon API (consensus by default), "beacon_wait" how long to wait for it (300 seconds).
+          # Vero is pinned to the Hoodi-only v1.5.0-rc.1 for its ePBS flags.
+          # Remove the pin once Vero 1.5.0 or later is GA for mainnet
           clients='[
             {"label": "test-lighthouse", "files": "lighthouse.yml:geth.yml"},
             {"label": "test-lodestar", "files": "lodestar.yml:geth.yml"},
@@ -53,7 +55,8 @@ jobs:
                      "MEV_BOOST=true"]},
             {"label": "test-teku", "files": "teku.yml:geth.yml"},
             {"label": "test-grandine", "files": "grandine-allin1.yml:geth.yml", "grandine_wallet": true},
-            {"label": "test-vero", "files": "nimbus-cl-only.yml:vero-vc-only.yml:geth.yml", "w3s_only": true},
+            {"label": "test-vero", "files": "nimbus-cl-only.yml:vero-vc-only.yml:geth.yml", "w3s_only": true,
+             "env": ["VERO_DOCKER_TAG=v1.5.0-rc.1"]},
             {"label": "test-grandine-plugin", "files": "grandine-plugin-allin1.yml:nethermind.yml",
              "grandine_wallet": true,
              "cl_service": "execution", "beacon_wait": 600,
