@@ -13,8 +13,8 @@ services:
       context: ./xone
       dockerfile: ${XONE_DOCKERFILE:-Dockerfile.binary}
       args:
-        - DOCKER_TAG=${XONE_DOCKER_TAG:-latest}
-        - DOCKER_REPO=${XONE_DOCKER_REPO:-xonesh/xone}
+        - DOCKER_TAG=${XONE_DOCKER_TAG:-sha256:39444ddd54806ee7976c4cfe4011e4c52e2bf2d1b4592f54a31a7dde7b860ae6}
+        - DOCKER_REPO=${XONE_DOCKER_REPO:-docker.io/xonesh/xone}
     stop_grace_period: 5m
     image: xone:local
     pull_policy: never

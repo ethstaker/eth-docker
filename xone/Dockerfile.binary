@@ -1,8 +1,8 @@
 # hadolint global ignore=DL3007,DL3008,DL3022,DL3059
-ARG DOCKER_TAG=latest
-ARG DOCKER_REPO=xonesh/xone
+ARG DOCKER_TAG=sha256:39444ddd54806ee7976c4cfe4011e4c52e2bf2d1b4592f54a31a7dde7b860ae6
+ARG DOCKER_REPO=docker.io/xonesh/xone
 
-FROM ${DOCKER_REPO}:${DOCKER_TAG}
+FROM ${DOCKER_REPO}@${DOCKER_TAG}
 
 # Unused, this is here to avoid build time complaints
 ARG BUILD_TARGET
