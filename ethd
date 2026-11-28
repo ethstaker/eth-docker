@@ -4752,6 +4752,11 @@ resync-execution() {
       el_client="Ethrex"
       extra_msg="A full resync should take a few hours.\nYou can use https://rescuenode.com to keep attesting during resync."
       ;;
+    *xone.yml*)
+      el_volume='xone-el-data'
+      el_client="xOne"
+      extra_msg="You can use https://rescuenode.com to keep attesting during resync."
+      ;;
     *) echo "You do not appear to be running an execution layer client. Nothing to do."; return 0;;
   esac
 
@@ -8904,6 +8909,10 @@ version() {
       ;;
     *ethrex.yml*)
       __docompose exec execution ethrex --version
+      echo
+      ;;
+    *xone.yml*)
+      __docompose exec execution xone version
       echo
       ;;
   esac
