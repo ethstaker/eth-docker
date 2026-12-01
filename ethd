@@ -7074,6 +7074,10 @@ __query_execution_client() {
     choices+=("nimbus-el.yml" "Nimbus (Nim) - beta")
   fi
 
+  if [[ "${NETWORK}" =~ (hoodi|sepolia) && "${arch}" =~ (x86_64|amd64) ]]; then
+    choices+=("xone.yml" "xOne (Rust) - experimental")
+  fi
+
   choices+=("NONE" "Custom - Distributed")
   num_items=$(( ${#choices[@]} / 2 ))
   menu_height=$(( 8 + num_items ))
