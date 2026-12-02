@@ -91,14 +91,14 @@ fi
 case "${NODE_TYPE}" in
   archive)
     echo "Lodestar archive node without history pruning"
-    __prune="--serveHistoricalState"
+    __prune="--serveHistoricalState --chain.pruneHistory=false"
     ;;
   blob-archive)
     echo "Lodestar archive node without blob or history pruning"
-    __prune="--chain.archiveBlobEpochs Infinity --serveHistoricalState"
+    __prune="--chain.archiveBlobEpochs Infinity --serveHistoricalState --chain.pruneHistory=false"
     ;;
   full)
-    __prune=""
+    __prune="--chain.pruneHistory=false"
     ;;
   pruned)
     echo "Lodestar pruned node"
