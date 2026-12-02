@@ -1,0 +1,38 @@
+# hadolint global ignore=DL3007,DL3008,DL3022,DL3059
+ARG DOCKER_TAG=sha256:11749b5f921f525ccea2a27e3bac66322583c08c686baba2e3f8b73fc046aebb
+ARG DOCKER_REPO=docker.io/xonesh/xone
+
+FROM ${DOCKER_REPO}@${DOCKER_TAG}
+
+# Unused, this is here to avoid build time complaints
+ARG BUILD_TARGET
+ARG SRC_REPO
+
+ARG USER=xone
+
+USER root
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install -y --no-install-recommends \
+  ca-certificates \
+  tzdata \
+  gosu \
+  bash \
+  git \
+  jq \
+  curl \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+
+# The upstream image ships the binary in /opt/xone and a xone user with UID 10001
+RUN ln -sf /opt/xone/xone /usr/local/bin/xone
+RUN mkdir -p /var/lib/ee-secret && chown -R ${USER}:${USER} /var/lib/ee-secret && chmod 777 /var/lib/ee-secret
+RUN mkdir -p /var/lib/xone && chown -R ${USER}:${USER} /var/lib/xone && chmod -R 700 /var/lib/xone
+
+# Cannot assume buildkit, hence no chmod
+COPY --chown=${USER}:${USER} ./docker-entrypoint.sh /usr/local/bin/
+# Belt and suspenders
+RUN chmod -R 755 /usr/local/bin/*
+
+USER ${USER}
+
+ENTRYPOINT ["xone"]

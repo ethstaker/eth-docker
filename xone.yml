@@ -1,0 +1,92 @@
+x-logging: &logging
+  logging:
+    driver: ${LOG_DRIVER}
+    options:
+      max-size: ${LOG_MAX_SIZE}
+      max-file: ${LOG_MAX_FILE}
+      tag: ${LOG_TAG}
+
+services:
+  execution:
+    restart: "unless-stopped"
+    build:
+      context: ./xone
+      dockerfile: ${XONE_DOCKERFILE:-Dockerfile.binary}
+      args:
+        - DOCKER_TAG=${XONE_DOCKER_TAG:-sha256:11749b5f921f525ccea2a27e3bac66322583c08c686baba2e3f8b73fc046aebb}
+        - DOCKER_REPO=${XONE_DOCKER_REPO:-docker.io/xonesh/xone}
+    stop_grace_period: 5m
+    image: xone:local
+    pull_policy: never
+    user: xone
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-}
+      - EL_EXTRAS=${EL_EXTRAS:-}
+      - NODE_TYPE=${EL_NODE_TYPE:-pre-merge-expiry}
+      - NETWORK=${NETWORK}
+      - IPV6=${IPV6:-false}
+      - HOST_IP=${HOST_IP:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - xone-el-data:/var/lib/xone
+      - /etc/localtime:/etc/localtime:ro
+      - jwtsecret:/var/lib/ee-secret
+    ports:
+      - ${HOST_IP:-}:${EL_P2P_PORT:-30303}:${EL_P2P_PORT:-30303}/tcp
+      - ${HOST_IP:-}:${EL_P2P_PORT:-30303}:${EL_P2P_PORT:-30303}/udp
+    networks:
+      default:
+        aliases:
+          - eth1
+          # This allows multiple Eth Docker stacks all connected to the same bridge network
+          - ${EL_ALIAS:-default-execution}
+    <<: *logging
+    entrypoint:
+      - docker-entrypoint.sh
+      - xone
+      - --datadir
+      - /var/lib/xone
+      - --port
+      - ${EL_P2P_PORT:-30303}
+      - --discovery.port
+      - ${EL_P2P_PORT:-30303}
+      - ${EL_MAX_PEER_COUNT:+--maxpeers}
+      - ${EL_MAX_PEER_COUNT:+${EL_MAX_PEER_COUNT}}
+      - --http
+      - --http.addr
+      - 0.0.0.0
+      - --http.port
+      - ${EL_RPC_PORT:-8545}
+      - --http.vhosts=*
+      - --ws
+      - --ws.addr
+      - 0.0.0.0
+      - --ws.port
+      - ${EL_WS_PORT:-8546}
+      - --metrics
+      - --metrics.addr
+      - 0.0.0.0
+      - --metrics.port
+      - "6060"
+      - --authrpc.jwtsecret
+      - /var/lib/ee-secret/jwtsecret
+      - --authrpc.addr
+      - 0.0.0.0
+      - --authrpc.port
+      - ${EE_PORT:-8551}
+      - --authrpc.vhosts=*
+    labels:
+      - metrics.scrape=true
+      - metrics.path=/metrics
+      - metrics.port=6060
+      - metrics.instance=execution
+      - metrics.network=${NETWORK}
+      - logs.collect=true
+
+volumes:
+  xone-el-data:
+  jwtsecret:
+
+networks:
+  default:
+    enable_ipv6: ${IPV6:-false}
