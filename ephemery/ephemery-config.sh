@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetches the network config of the current Ephemery iteration and prints the directory holding
 # config.yaml, genesis.ssz, genesis.json, bootstrap_nodes.txt, enodes.txt and deposit_contract_block.txt.
-# Erigon, Ethlambda, Ethrex, Geth, Lighthouse, Nethermind, Nimbus, Prysm and Reth have no built-in
+# Erigon, Ethlambda, Ethrex, Geth, Lighthouse, Nethermind, Nimbus, Prysm, Reth and xOne have no built-in
 # Ephemery. The genesis repo does not keep these files in git, they come as a release per iteration, so
 # the git-based custom network path cannot fetch them.
 # Each iteration's retention.vars has its genesis time and reset interval. An iteration fetched before
@@ -10,7 +10,7 @@
 # Call with the directory to keep iterations in. Messages go to stderr, the path to stdout.
 # Client images get it from the "ephemery" additional build context, see erigon.yml,
 # ethlambda-cl-only.yml, ethrex.yml, geth.yml, lighthouse.yml, nethermind.yml, nimbus.yml, nimbus-el.yml,
-# prysm.yml and reth.yml.
+# prysm.yml, reth.yml and xone.yml.
 set -Eeuo pipefail
 
 base_dir="$1"

@@ -92,6 +92,12 @@ jobs:
             test_el: true
             test_vc: true
           - env: |-
+              CORE_FILES=lighthouse.yml:xone.yml
+              FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
+            test_cl: true
+            test_el: true
+            test_vc: true
+          - env: |-
               CORE_FILES=lighthouse.yml:reth.yml
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
