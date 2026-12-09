@@ -319,7 +319,27 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1|-cl-only)?\.yml ]]; then
     __grandine+=" --grandine-validator-api-address 0.0.0.0 --grandine-validator-api-port ${KEY_API_PORT:-7500} --grandine-validator-api-allowed-origins=*"
   fi
 
-  if [[ "${NETWORK}" =~ ^https?:// ]]; then
+  if [[ "${NETWORK}" = "ephemery" ]]; then
+    config_dir_path="$(ephemery-config.sh /var/lib/grandine/testnet/ephemery)"
+    # Grandine names its data directory after CONFIG_NAME, which Ephemery sets to testnet. ephemery matches
+    # the /var/lib/grandine/${NETWORK} paths of wipe-cl-db and the keymanager
+    sed -i 's/^CONFIG_NAME:.*/CONFIG_NAME: ephemery/' "${config_dir_path}/config.yaml"
+    __grandine+=" --grandine-configuration-directory=${config_dir_path} --grandine-network=custom"
+    # A new iteration has a new genesis, and the beacon DB of the old one is for a dead chain
+    __iteration="$(basename "$(dirname "${config_dir_path}")")"
+    if [[ -f /var/lib/grandine/ephemery-iteration ]]; then
+      __old_iteration="$(cat /var/lib/grandine/ephemery-iteration)"
+      if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+        echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old Grandine beacon chain data"
+        rm -rf /var/lib/grandine/ephemery/beacon
+        if [[ "${EMBEDDED_VC}" = "true" ]]; then
+          echo "Removing the old slashing protection DB of the embedded Grandine validator client"
+          rm -f /var/lib/grandine/ephemery/validator/slashing_protection.sqlite*
+        fi
+      fi
+    fi
+    echo "${__iteration}" > /var/lib/grandine/ephemery-iteration
+  elif [[ "${NETWORK}" =~ ^https?:// ]]; then
     echo "Custom testnet at ${NETWORK}"
     repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
     branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)

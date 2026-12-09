@@ -6689,6 +6689,7 @@ __query_validator_client() {
       choices+=("lodestar-vc-only.yml" "Lodestar validator client")
       choices+=("nimbus-vc-only.yml" "Nimbus validator client")
       choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
+      choices+=("grandine-vc-only.yml" "Grandine validator client")
     fi
   elif [[ "${__deployment}" = "rocket" ]]; then
     if [[ "${arch}" =~ (aarch64|arm64) ]]; then
@@ -6821,6 +6822,7 @@ __query_consensus_client() {
       choices+=("lodestar.yml" "Lodestar (Zig/TypeScript) - consensus and validator client")
       choices+=("nimbus.yml" "Nimbus (Nim) - consensus and validator client")
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
+      choices+=("grandine.yml" "Grandine (Rust) - consensus and validator client")
       choices+=("teku.yml" "Teku (Java) - consensus and validator client")
       choices+=("prysm.yml" "Prysm (Go) - consensus and validator client")
       choices+=("lighthouse.yml" "Lighthouse (Rust) - consensus and validator client")
@@ -6930,6 +6932,7 @@ __query_consensus_only_client() {
       choices+=("lodestar-cl-only.yml" "Lodestar (Zig/TypeScript) - consensus client")
       choices+=("nimbus-cl-only.yml" "Nimbus (Nim) - consensus client")
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
+      choices+=("grandine-cl-only.yml" "Grandine (Rust) - consensus client")
       choices+=("teku-cl-only.yml" "Teku (Java) - consensus client")
       choices+=("prysm-cl-only.yml" "Prysm (Go) - consensus client")
       choices+=("lighthouse-cl-only.yml" "Lighthouse (Rust) - consensus client")
