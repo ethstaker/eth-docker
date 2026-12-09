@@ -11,6 +11,7 @@
 # mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77, and
 # grandine-plugin.yml becomes grandine-plugin-cl-only.yml for a .env from before ENV_VERSION 79.
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
+# TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 #
 # Run from the root of an eth-docker checkout. It replaces .env, so only run this in CI or in a
 # scratch checkout, never against a live node.
@@ -412,6 +413,28 @@ fresh_env
 set_in_env ETHLAMBDA_DOCKER_TAG beacon
 output=$(run_update)
 check_equals "beacon set after the migration stays" "beacon" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+
+echo "== TRAEFIK_TAG before ENV_VERSION 80 becomes v3.8, with a warning for Traefik users =="
+fresh_env
+set_in_env ENV_VERSION 79
+set_in_env CORE_FILES traefik-cf.yml:reth.yml
+set_in_env TRAEFIK_TAG v3.6
+output=$(run_update)
+check_equals "v3.6 becomes v3.8" "v3.8" "$(get_value TRAEFIK_TAG)"
+check_output "it warns about old clients" "Old clients may no longer" "${output}"
+
+echo "== A pinned v3.8.x TRAEFIK_TAG before ENV_VERSION 80 stays =="
+fresh_env
+set_in_env ENV_VERSION 79
+set_in_env TRAEFIK_TAG v3.8.1
+output=$(run_update)
+check_equals "v3.8.1 stays" "v3.8.1" "$(get_value TRAEFIK_TAG)"
+
+echo "== TRAEFIK_TAG at ENV_VERSION 80 is left alone =="
+fresh_env
+set_in_env TRAEFIK_TAG v3.7
+output=$(run_update)
+check_equals "v3.7 set after the migration stays" "v3.7" "$(get_value TRAEFIK_TAG)"
 
 # Leave a pristine .env behind, the way the checkout had it before this ran
 rm -f .env.new .env.source .env.partial .env.bak.*
