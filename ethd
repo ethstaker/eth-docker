@@ -3923,6 +3923,12 @@ __migrate_env() {
           echo "Set ePBS builder URLs on ${network}"
         fi
       fi
+      # Remove after Glamsterdam
+      # The beacon tag stopped getting updates before ethlambda v1. Other tags were chosen on purpose and stay
+      if [[ "${__source_ver}" -lt "80" && "${var}" = "ETHLAMBDA_DOCKER_TAG" && "${value}" = "beacon" ]]; then
+        value=latest-minimal
+        echo "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal"
+      fi
 
       if [[ "${var}" = "CL_QUIC_PORT" ]]; then
         __get_value_from_env "CL_P2P_PORT" "${__env_file}.source" "cl_p2p_port"
