@@ -137,14 +137,12 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=prysm.yml:geth.yml
-              EL_NODE_TYPE=pre-osaka-expiry
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
             test_el: true
             test_vc: true
           - env: |-
               CORE_FILES=prysm-cl-only.yml:prysm-vc-only.yml:geth.yml
-              EL_NODE_TYPE=pre-osaka-expiry
               CL_NODE=consensus:4000
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true

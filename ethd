@@ -5330,15 +5330,6 @@ prune-history() {
         target=rolling
         shift
         ;;
-      --pre-osaka)
-        if [[ -n "${target}" ]]; then
-          echo "Only one history expiry mode can be specified, and you already have ${target}."
-          echo "Aborting."
-          exit 1
-        fi
-        target=pre-osaka
-        shift
-        ;;
       *)
         echo "Error: Unknown option: $1" >&2
         exit 1
@@ -5357,17 +5348,6 @@ prune-history() {
     echo "There is no ${target} history for ${network} network."
     echo "Nothing to do. Aborting."
     exit 0
-  fi
-  if [[ "${target}" = "pre-osaka" ]]; then
-    if [[ ! "${COMPOSE_FILE}" =~ geth\.yml ]]; then
-      echo "${target} expiry is only offered for Geth. Aborting."
-      exit 1
-    fi
-    if [[ ! "${network}" =~ ^(mainnet|sepolia|hoodi)$ ]]; then
-      echo "There is no ${target} history for ${network} network."
-      echo "Nothing to do. Aborting."
-      exit 0
-    fi
   fi
 
 # Check whether this has already been done
@@ -5402,11 +5382,6 @@ prune-history() {
       *besu.yml*)
         choices+=("rolling" "Rolling expiry, keeps ~5 months (experimental)")
         ;;
-      *geth.yml*)  # no rolling-expiry support yet
-        if [[ "${network}" =~ ^(mainnet|sepolia|hoodi)$ ]]; then
-          choices+=("pre-osaka" "Pre-Osaka expiry")
-        fi
-        ;;
       *ethrex.yml*|*xone.yml*)  # no rolling-expiry support yet
         ;;
       *)
@@ -5427,9 +5402,6 @@ prune-history() {
   case "${target}" in
     pre-merge)
       target_level=1
-      ;;
-    pre-osaka)
-      target_level=3
       ;;
     rolling)
       target_level=5
@@ -5479,11 +5451,6 @@ prune-history() {
   case "${COMPOSE_FILE}" in
     *geth.yml*)
       client="Geth"
-      if [[ "${target}" = "rolling" ]]; then
-        echo "${target} expiry is not supported by ${client}, or ${__project_name} doesn't know how to configure it."
-        echo "Aborting."
-        exit 1
-      fi
       if [[ "${must_resync}" -eq 0 ]]; then
         extra_msg="History can be pruned by ${client} without requiring a full resync. You can observe pruning with \"./ethd logs -f execution\"."
         prune_marker="/var/lib/geth/prune-marker"
@@ -7179,7 +7146,7 @@ __query_4444() {
     return
   fi
 
-  # The least history the client offers: rolling, or pre-Osaka for Geth until it supports rolling
+  # The least history the client offers
   local recent=""
   local recent_label=""
   case "${EXECUTION_CLIENT}" in
@@ -7188,12 +7155,6 @@ __query_4444() {
     besu.yml)
       recent="rolling-expiry"
       recent_label="Rolling expiry, keeps ~5 months (experimental)"
-      ;;
-    geth.yml)
-      if [[ "${NETWORK}" =~ ^(mainnet|sepolia|hoodi)$ ]]; then
-        recent="pre-osaka-expiry"
-        recent_label="Pre-Osaka expiry"
-      fi
       ;;
     *)
       recent="rolling-expiry"
@@ -9224,9 +9185,9 @@ __full_help() {
   echo "    executes an arbitrary Docker Compose command. Use \"cmd help\" to list them"
   echo "  terminate"
   echo "    stops the Ethereum node and destroys all data stores"
-  echo "  prune-history [--non-interactive] [--pre-merge|--pre-osaka|--rolling]"
+  echo "  prune-history [--non-interactive] [--pre-merge|--rolling]"
   echo "    stops the execution client and configures history expiry."
-  echo "    --rolling keeps ~5 months of history. --pre-osaka is for Geth only."
+  echo "    --rolling keeps ~5 months of history."
   echo "  prune-besu [--non-interactive]"
   echo "    stops the Besu execution client and prunes trie-logs."
   echo "  prune-reth [--non-interactive]"
