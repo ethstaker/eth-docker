@@ -14,6 +14,8 @@ services:
       CB_CONFIG: /cb-config.toml
     volumes:
       - ./commit-boost/cb-config.toml:/cb-config.toml:ro
+      # ePBS delegate key, see cb-config.toml.sample
+      - ./commit-boost/delegate:/etc/commit-boost/delegate:ro
     networks:
       default:
         aliases:

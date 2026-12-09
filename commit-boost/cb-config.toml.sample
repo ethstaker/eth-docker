@@ -5,6 +5,20 @@ chain = "Hoodi"
 port = 18550
 host = "0.0.0.0"
 
+# After a network's Glamsterdam hardfork, Commit-Boost signs relay requests with a delegate BLS key.
+# Create one with "new-mnemonic" in ethstaker-deposit-cli, and do not deposit for it. One key covers
+# all validators. Put the keystore and a file with its password in ./commit-boost/delegate/.
+# ethd gives them to Commit-Boost's user, 10001, the next time it runs.
+# Then point each validator at Commit-Boost, with auth_data set to this pubkey:
+#   ./ethd keys set-builder all --from-json FILE
+# See "./ethd keys get-builder 0xPUBKEY --json" for the format, and add an entry like
+#   {"url": "http://default-mev:18550", "auth_data": "0xDELEGATE_PUBKEY", "max_execution_payment": "18446744073709551615"}
+# Use your MEV_ALIAS instead of default-mev if you changed it
+#[pbs.delegate_key]
+#pubkey = "0xDELEGATE_PUBKEY"
+#keystore = "/etc/commit-boost/delegate/keystore.json"
+#password = "/etc/commit-boost/delegate/password.txt"
+
 [[relays]]
 id = "aestus"
 url = "https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae87129945ec206ec2dc16933f31d983f8225772b6@hoodi.aestus.live"
@@ -19,9 +33,6 @@ url = "https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae8712994
 [[relays]]
 id = "titan"
 url = "https://0xaa58208899c6105603b74396734a6263cc7d947f444f396a90f7b7d3e65d102aec7e5e5291b27e08d02c50a050825c2f@hoodi.titanrelay.xyz"
-[[relays]]
-id = "flashbots"
-url = "https://0xafa4c6985aa049fb79dd37010438cfebeb0f2bd42b115b89dd678dab0670c1de38da0c4e9138c9290a398ecd9a0b3110@boost-relay-hoodi.flashbots.net"
 [[relays]]
 id = "ultrasound"
 url = "https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-hoodi.ultrasound.money"

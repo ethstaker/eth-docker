@@ -334,6 +334,7 @@ set_in_env CUSTOM_FILES commit-boost-pbs.yml:grafana.yml
 output=$(run_update)
 check_equals "CORE_FILES loses mev-boost.yml" "lighthouse.yml:nethermind.yml" "$(get_value CORE_FILES)"
 check_equals "CUSTOM_FILES loses commit-boost-pbs.yml" "grafana.yml" "$(get_value CUSTOM_FILES)"
+check_output "it says how to use Commit-Boost with ePBS" "To use it with ePBS" "${output}"
 
 echo "== mev-boost.yml and commit-boost-pbs.yml brought back on Sepolia from ENV_VERSION 77 stay =="
 fresh_env
@@ -344,6 +345,7 @@ set_in_env CUSTOM_FILES commit-boost-pbs.yml:grafana.yml
 output=$(run_update)
 check_equals "CORE_FILES keeps mev-boost.yml" "lighthouse.yml:nethermind.yml:mev-boost.yml" "$(get_value CORE_FILES)"
 check_equals "CUSTOM_FILES keeps commit-boost-pbs.yml" "commit-boost-pbs.yml:grafana.yml" "$(get_value CUSTOM_FILES)"
+check_no_output "it does not repeat the Commit-Boost message" "To use it with ePBS" "${output}"
 
 echo "== mev-boost.yml is kept on networks before their Glamsterdam =="
 fresh_env
