@@ -35,7 +35,7 @@ jobs:
           python-version: 3.15
           cache: 'pip'
       - name: Lint sources
-        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946 # v3.0.2
+        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946  # v3.0.2
         with:
           extra_args: --all-files --show-diff-on-failure
 
@@ -59,11 +59,14 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           EVENT: ${{ github.event_name }}
         run: |
+          # Vero is pinned to the Hoodi-only v1.5.0-rc.1 for its ePBS flags.
+          # Remove the pin once Vero 1.5.0 or later is GA for mainnet
           combos='[
             {"labels": ["test-vero"],
              "env": ["CORE_FILES=nimbus-cl-only.yml:vero-vc-only.yml:nethermind.yml:web3signer.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
-                     "WEB3SIGNER=true"],
+                     "WEB3SIGNER=true",
+                     "VERO_DOCKER_TAG=v1.5.0-rc.1"],
              "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-caplin"],
              "env": ["CORE_FILES=caplin.yml:erigon.yml:lodestar-vc-only.yml:mev-boost.yml",
