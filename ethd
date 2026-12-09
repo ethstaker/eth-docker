@@ -1094,6 +1094,16 @@ __prep_conffiles() {
     fi
   fi
 
+# Commit-Boost runs as 10001 and reads its ePBS delegate keystore and password from here
+  if [[ -d ./commit-boost/delegate ]] && ${__as_owner} find ./commit-boost/delegate -type f \! -name .gitignore \! -user 10001 -print -quit | grep -q .; then
+    if [[ "${__cannot_sudo}" -eq 0 ]]; then
+      echo "Fixing ownership of commit-boost/delegate"
+      ${__auto_sudo} find ./commit-boost/delegate -type f \! -name .gitignore \! -user 10001 -exec chown 10001:10001 {} + -exec chmod 600 {} +
+    else
+      echo "Ownership of commit-boost/delegate should be fixed, but this user can't sudo"
+    fi
+  fi
+
 # Adjust "other" read permissions for files that are bind-mounted
   for dir in "${!chmod_dirs[@]}"; do
 # shellcheck disable=SC2086
@@ -2868,6 +2878,14 @@ __migrate_compose_files() {
     _ymlfile="${_ymlarray[_n]}"
     for _index in "${!_from_yml[@]}"; do
       if [[ "${_from_yml[_index]}" = "${_ymlfile}" ]]; then
+        if [[ "${_ymlfile}" = "commit-boost-pbs.yml" ]]; then
+          __final_msg+="\nCommit-Boost was removed from ${_network}. To use it with ePBS, put a delegate key"
+          __final_msg+="\nin ./commit-boost/delegate, add it to ./commit-boost/cb-config.toml as the .sample shows,"
+          __final_msg+="\nadd commit-boost-pbs.yml back to CUSTOM_FILES, keep MEV_BOOST false, and point validators"
+          __final_msg+="\nat Commit-Boost with \"${__me} keys set-builder all --from-json\"."
+          __final_msg+="\nLodestar also needs --allowDangerousTrustedPayments in VC_EXTRAS."
+          __final_msg+="\nTeku and Grandine validator clients cannot use Commit-Boost with ePBS yet.\n"
+        fi
         _ymlfile=${_to_yml[_index]}
         break
       fi
