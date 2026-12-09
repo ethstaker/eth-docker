@@ -103,6 +103,11 @@ jobs:
           fi
           var=CORE_FILES
           set_value_in_env
+          if [[ "${CORE_FILES}" = *geth.yml* ]]; then
+            EL_NODE_TYPE=pre-osaka-expiry
+            var=EL_NODE_TYPE
+            set_value_in_env
+          fi
           WEB3SIGNER=${{ matrix.web3signer }}
           var=WEB3SIGNER
           set_value_in_env
@@ -196,6 +201,9 @@ jobs:
             CORE_FILES+=":web3signer.yml"
           fi
           var=CORE_FILES
+          set_value_in_env
+          EL_NODE_TYPE=pre-osaka-expiry
+          var=EL_NODE_TYPE
           set_value_in_env
           WEB3SIGNER=${{ matrix.web3signer }}
           var=WEB3SIGNER

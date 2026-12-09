@@ -135,6 +135,12 @@ case "${NODE_TYPE}" in
         ;;
     esac
     ;;
+  rolling-expiry)
+    echo "ERROR: xOne does not support rolling-expiry yet, or Eth Docker doesn't know how to configure it."
+    echo "Until it does, set \"EL_NODE_TYPE=pre-merge-expiry\" in \".env\""
+    sleep 30
+    exit 1
+    ;;
   custom)
     echo "xOne default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
     __prune=""
