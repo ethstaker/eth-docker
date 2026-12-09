@@ -14,7 +14,7 @@ x-build: &ethlambda-build
   args:
     - BUILD_TARGET=${ETHLAMBDA_SRC_BUILD_TARGET:-$$(git describe --tags $$(git rev-list --tags --max-count=1))}
     - SRC_REPO=${ETHLAMBDA_SRC_REPO:-https://github.com/lambdaclass/ethlambda}
-    - DOCKER_TAG=${ETHLAMBDA_DOCKER_TAG:-beacon}
+    - DOCKER_TAG=${ETHLAMBDA_DOCKER_TAG:-latest-minimal}
     - DOCKER_REPO=${ETHLAMBDA_DOCKER_REPO:-ghcr.io/lambdaclass/ethlambda}
 
 services:
@@ -34,6 +34,7 @@ services:
       - CHECKPOINT_SYNC_URL=${CHECKPOINT_SYNC_URL}
       - JWT_SECRET=${JWT_SECRET}
       - MEV_BOOST=${MEV_BOOST}
+      - MEV_NODE=${MEV_NODE}
       - CL_EXTRAS=${CL_EXTRAS:-}
       - NODE_TYPE=${CL_NODE_TYPE:-pruned}
       - EL_NODE_TYPE=${EL_NODE_TYPE}
@@ -74,6 +75,8 @@ services:
       - ${CL_MAX_PEER_COUNT:+${CL_MAX_PEER_COUNT}}
       - --metrics-port
       - "8008"
+      - --fallback-fee-recipient
+      - ${FEE_RECIPIENT}
     labels:
       - metrics.scrape=true
       - metrics.path=/metrics

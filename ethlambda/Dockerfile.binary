@@ -1,5 +1,5 @@
 # hadolint global ignore=DL3007,DL3008,DL3022,DL3059,DL3066
-ARG DOCKER_TAG=beacon
+ARG DOCKER_TAG=latest-minimal
 ARG DOCKER_REPO=ghcr.io/lambdaclass/ethlambda
 
 FROM ${DOCKER_REPO}:${DOCKER_TAG}

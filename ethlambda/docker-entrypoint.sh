@@ -6,6 +6,12 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec gosu ethlambda docker-entrypoint.sh "$@"
 fi
 
+if [[ "$(uname -m)" = "x86_64" ]] && ! grep -qw avx2 /proc/cpuinfo; then
+  echo "ERROR: ethlambda requires a CPU with AVX2 on x86_64, and this CPU does not have it."
+  sleep 30
+  exit 1
+fi
+
 if [[ "${IPV6:-false}" = "true" ]]; then
   echo "WARNING: IPV6 is true, but ethlambda only listens on IPv4. IPv6 is ignored."
 fi
@@ -73,7 +79,7 @@ elif [[ "${NETWORK}" =~ ^https?:// ]]; then
     git pull origin "${branch}"
   fi
   __network="--network /var/lib/ethlambda/testnet/${config_dir}"
-elif [[ "${NETWORK}" =~ ^(mainnet|hoodi|sepolia)$ ]]; then
+elif [[ "${NETWORK}" =~ ^(mainnet|hoodi|sepolia|plataberget)$ ]]; then
   __builtin_network=1
   __network="--network ${NETWORK}"
 else
@@ -112,8 +118,16 @@ else
   fi
 fi
 
-if [[ "${MEV_BOOST}" = "true" ]]; then
-  echo "MEV_BOOST is true, but ethlambda does not support MEV Boost. Ignoring it."
+# Check whether we should use MEV Boost. ethlambda has no builder API from Gloas
+# Adjust RIGHT after each network's Glamsterdam hardfork
+if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
+  __mev_boost="--builder ${MEV_NODE:-http://mev-boost:18550}"
+  echo "MEV Boost enabled"
+else
+  if [[ "${MEV_BOOST}" = "true" ]]; then
+    echo "MEV_BOOST is true, but MEV Boost is not used with ethlambda on ${NETWORK}. Ignoring it."
+  fi
+  __mev_boost=""
 fi
 
 __strip_empty_args "$@"
@@ -138,5 +152,5 @@ done
 
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-exec "$@" ${__network} ${__checkpoint_sync} --execution-endpoint ${EL_NODE} \
+exec "$@" ${__network} ${__checkpoint_sync} ${__mev_boost} --execution-endpoint ${EL_NODE} \
   --execution-jwt-secret /var/lib/ethlambda/ee-secret/jwtsecret ${CL_EXTRAS}

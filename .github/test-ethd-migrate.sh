@@ -10,6 +10,7 @@
 # Compose file renames are covered too, and each runs once only, so a file the user adds back stays:
 # mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77, and
 # grandine-plugin.yml becomes grandine-plugin-cl-only.yml for a .env from before ENV_VERSION 79.
+# The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 #
 # Run from the root of an eth-docker checkout. It replaces .env, so only run this in CI or in a
 # scratch checkout, never against a live node.
@@ -389,6 +390,28 @@ set_in_env NETWORK sepolia
 set_in_env CORE_FILES grandine-plugin.yml:reth.yml:mev-boost.yml
 output=$(run_update)
 check_equals "both changes are applied" "grandine-plugin-cl-only.yml:reth.yml" "$(get_value CORE_FILES)"
+
+# Remove after Glamsterdam
+echo "== ETHLAMBDA_DOCKER_TAG beacon before ENV_VERSION 80 becomes latest-minimal =="
+fresh_env
+set_in_env ENV_VERSION 79
+set_in_env ETHLAMBDA_DOCKER_TAG beacon
+output=$(run_update)
+check_equals "beacon becomes latest-minimal" "latest-minimal" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+check_output "it says so" "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal" "${output}"
+
+echo "== Other ETHLAMBDA_DOCKER_TAG values before ENV_VERSION 80 stay =="
+fresh_env
+set_in_env ENV_VERSION 79
+set_in_env ETHLAMBDA_DOCKER_TAG 2.0.0
+output=$(run_update)
+check_equals "a pinned tag stays" "2.0.0" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+
+echo "== ETHLAMBDA_DOCKER_TAG beacon at ENV_VERSION 80 is left alone =="
+fresh_env
+set_in_env ETHLAMBDA_DOCKER_TAG beacon
+output=$(run_update)
+check_equals "beacon set after the migration stays" "beacon" "$(get_value ETHLAMBDA_DOCKER_TAG)"
 
 # Leave a pristine .env behind, the way the checkout had it before this ran
 rm -f .env.new .env.source .env.partial .env.bak.*
