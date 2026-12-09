@@ -1,7 +1,8 @@
 # Traefik TLS options, loaded by the file provider. ethd copies this to tls.yml once; edit tls.yml, not the sample.
 # "default" applies to every router that does not name its own TLS option.
 # PQ-only: clients without post-quantum key exchange (e.g. OpenSSL < 3.5, Go < 1.24) cannot connect.
-# Remove curvePreferences to also allow classical key exchange, with PQ still preferred.
+# To also allow classical key exchange, with PQ still preferred, uncomment X25519 and CurveP256 (P-256) below,
+# or remove curvePreferences entirely.
 tls:
   options:
     default:
@@ -11,3 +12,5 @@ tls:
         - SecP256r1MLKEM768
         - SecP384r1MLKEM1024
         - MLKEM1024
+#        - X25519
+#        - CurveP256
