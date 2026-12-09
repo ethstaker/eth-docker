@@ -46,6 +46,7 @@ jobs:
             test_vc: false
           - env: |-
               CORE_FILES=prysm.yml:geth.yml:mev-boost.yml
+              EL_NODE_TYPE=pre-osaka-expiry
               MEV_DOCKERFILE=Dockerfile.source
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
@@ -74,6 +75,7 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=lighthouse.yml:ethrex.yml
+              EL_NODE_TYPE=pre-merge-expiry
               ETHREX_DOCKERFILE=Dockerfile.source
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
@@ -81,6 +83,7 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=lighthouse.yml:xone.yml
+              EL_NODE_TYPE=pre-merge-expiry
               XONE_DOCKERFILE=Dockerfile.source
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
@@ -102,6 +105,7 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=prysm.yml:geth.yml
+              EL_NODE_TYPE=pre-osaka-expiry
               GETH_DOCKERFILE=Dockerfile.source
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
@@ -173,6 +177,7 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=prysm.yml:geth.yml
+              EL_NODE_TYPE=pre-osaka-expiry
               PRYSM_DOCKERFILE=Dockerfile.source
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             vc-env: |-

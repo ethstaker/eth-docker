@@ -40,6 +40,9 @@ jobs:
           CORE_FILES=lighthouse.yml:geth.yml:grafana.yml
           var=CORE_FILES
           set_value_in_env
+          EL_NODE_TYPE=pre-osaka-expiry
+          var=EL_NODE_TYPE
+          set_value_in_env
           FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
           var=FEE_RECIPIENT
           set_value_in_env

@@ -126,7 +126,7 @@ case "${NODE_TYPE}" in
     esac
     ;;
   rolling-expiry)
-    echo "Besu minimal node with rolling history expiry, keeps ~5 months"
+    echo "Besu minimal node with rolling history expiry, keeps ~5 months (experimental)"
     # 33_024 epochs = 1056768 slots / blocks
     __prune="--snapsync-server-enabled --Xchain-pruning-enabled=ALL --Xchain-pruning-blocks-retained=1056768"
     ;;

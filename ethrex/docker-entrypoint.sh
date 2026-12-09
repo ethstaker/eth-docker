@@ -112,6 +112,12 @@ case "${NODE_TYPE}" in
     echo "Ethrex minimal node with pre-merge history expiry and snap sync"
     __sync="--syncmode snap"
     ;;
+  rolling-expiry)
+    echo "ERROR: Ethrex does not support rolling-expiry yet, or Eth Docker doesn't know how to configure it."
+    echo "Until it does, set \"EL_NODE_TYPE=pre-merge-expiry\" in \".env\""
+    sleep 30
+    exit 1
+    ;;
   custom)
     echo "Ethrex default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
     __sync=""
