@@ -7001,6 +7001,12 @@ __query_consensus_only_client() {
     choices+=("caplin.yml" "Caplin (Go) - Erigon's built-in CL")
   fi
 
+  # ethlambda is experimental: RPC nodes on testnets only, not yet tested with a VC or SSV
+  if [[ "${__deployment}" = "rpc" && "${arch}" =~ ^(x86_64|aarch64|arm64)$ \
+      && "${NETWORK}" =~ ^(hoodi|sepolia|ephemery|plataberget)$|^https?:// ]]; then
+    choices+=("ethlambda-cl-only.yml" "ethlambda (Rust) - consensus client - experimental")
+  fi
+
   num_items=$(( ${#choices[@]} / 2 ))
   menu_height=$(( 8 + num_items ))
 
