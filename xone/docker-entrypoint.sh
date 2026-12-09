@@ -42,6 +42,10 @@ if [[ -O /var/lib/ee-secret/jwtsecret ]]; then
   chmod 666 /var/lib/ee-secret/jwtsecret
 fi
 
+if [[ -n "${MAX_BLOBS:-}" ]]; then
+  echo "WARNING: MAX_BLOBS is set to ${MAX_BLOBS}, but xOne cannot limit blobs in built blocks; or Eth Docker doesn't know how. Ignoring it."
+fi
+
 case "${LOG_LEVEL:-info}" in
   error) __verbosity="--verbosity 1" ;;
   warn) __verbosity="--verbosity 2" ;;
@@ -50,7 +54,21 @@ case "${LOG_LEVEL:-info}" in
   *) __verbosity="--verbosity 3" ;;
 esac
 
-if [[ "${NETWORK}" =~ ^https?:// ]]; then
+config_dir_path=""
+if [[ "${NETWORK}" = "ephemery" ]]; then
+  config_dir_path="$(ephemery-config.sh /var/lib/xone/testnet/ephemery)"
+  # A new iteration has a new genesis, and the chain data of the old one is for a dead chain.
+  # testnet holds the Ephemery configs and stays.
+  __iteration="$(basename "$(dirname "${config_dir_path}")")"
+  if [[ -f /var/lib/xone/ephemery-iteration ]]; then
+    __old_iteration="$(cat /var/lib/xone/ephemery-iteration)"
+    if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+      echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old chain data"
+      find /var/lib/xone -mindepth 1 -maxdepth 1 ! -name testnet ! -name ephemery-iteration -exec rm -rf {} +
+    fi
+  fi
+  echo "${__iteration}" > /var/lib/xone/ephemery-iteration
+elif [[ "${NETWORK}" =~ ^https?:// ]]; then
   echo "Custom testnet at ${NETWORK}"
   repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
   branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)
@@ -66,6 +84,8 @@ if [[ "${NETWORK}" =~ ^https?:// ]]; then
     git pull origin "${branch}"
   fi
   config_dir_path="/var/lib/xone/testnet/${config_dir}"
+fi
+if [[ -n "${config_dir_path}" ]]; then
   if [[ -f "${config_dir_path}/enodes.yaml" ]]; then
     bootnodes="$(awk -F'- ' '!/^#/ && NF>1 { split($2, a, /[ \t#]/); if (a[1] != "") printf (first++ ? "," : "") a[1] } END { print "" }' "${config_dir_path}/enodes.yaml")"
   else
@@ -91,9 +111,29 @@ case "${NODE_TYPE}" in
     echo "xOne archive node"
     __prune="--prune archive"
     ;;
-  full|pre-merge-expiry)
+  full)
     echo "xOne full node: every body and receipt is kept"
     __prune="--prune full"
+    ;;
+  pre-merge-expiry)
+    __prune="--prune full"
+    case "${NETWORK}" in
+      mainnet|sepolia)
+        echo "xOne full node with pre-merge history expiry and snap sync"
+        # Snap sync never fetches pre-merge bodies and receipts; it only applies to an empty datadir.
+        # Its pivot is the finalized block of this node's own consensus client: the first of a CL_NODE list.
+        # With Prysm, CL_NODE is its gRPC address, so use its REST API
+        if [[ "${COMPOSE_FILE:-}" =~ (^|:)prysm(-cl-only)?\.yml($|:) ]]; then
+          __beacon="http://consensus:${CL_REST_PORT:-5052}"
+        else
+          __beacon="${CL_NODE%%,*}"
+        fi
+        __prune+=" --history.pre-merge drop --syncmode snap --snap.beacon ${__beacon}"
+        ;;
+      *)
+        echo "There is no pre-merge history for ${NETWORK} network, \"pre-merge-expiry\" has no effect."
+        ;;
+    esac
     ;;
   custom)
     echo "xOne default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
@@ -106,9 +146,19 @@ case "${NODE_TYPE}" in
     ;;
 esac
 
+if [[ "${IPV6:-false}" = "true" ]]; then
+  echo "Configuring xOne to listen on IPv6 as well as IPv4"
+  __ipv6="--p2p.addr ::"
+else
+  __ipv6=""
+fi
+
+# A private copy: xOne refuses a JWT secret that others can read, and the shared one is 666 for the CL
+install -m 600 /var/lib/ee-secret/jwtsecret /var/lib/xone/jwtsecret
+
 __strip_empty_args "$@"
 set -- "${__args[@]}"
 
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-exec "$@" ${__network} ${__prune} ${__verbosity} ${EL_EXTRAS}
+exec "$@" ${__network} ${__prune} ${__ipv6} ${__verbosity} ${EL_EXTRAS}

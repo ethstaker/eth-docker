@@ -11,9 +11,13 @@ services:
     restart: "unless-stopped"
     build:
       context: ./xone
+      additional_contexts:
+        ephemery: ./ephemery
       dockerfile: ${XONE_DOCKERFILE:-Dockerfile.binary}
       args:
-        - DOCKER_TAG=${XONE_DOCKER_TAG:-sha256:11749b5f921f525ccea2a27e3bac66322583c08c686baba2e3f8b73fc046aebb}
+        - BUILD_TARGET=${XONE_SRC_BUILD_TARGET:-$$(git describe --tags $$(git rev-list --tags --max-count=1))}
+        - SRC_REPO=${XONE_SRC_REPO:-https://github.com/xOneSH/xone-rs}
+        - DOCKER_TAG=${XONE_DOCKER_TAG:-latest}
         - DOCKER_REPO=${XONE_DOCKER_REPO:-docker.io/xonesh/xone}
     stop_grace_period: 5m
     image: xone:local
@@ -27,6 +31,10 @@ services:
       - IPV6=${IPV6:-false}
       - HOST_IP=${HOST_IP:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - MAX_BLOBS=${MAX_BLOBS:-}
+      - CL_NODE=${CL_NODE:-http://consensus:5052}
+      - CL_REST_PORT=${CL_REST_PORT:-5052}
+      - COMPOSE_FILE=${COMPOSE_FILE}
     volumes:
       - xone-el-data:/var/lib/xone
       - /etc/localtime:/etc/localtime:ro
@@ -69,7 +77,7 @@ services:
       - --metrics.port
       - "6060"
       - --authrpc.jwtsecret
-      - /var/lib/ee-secret/jwtsecret
+      - /var/lib/xone/jwtsecret
       - --authrpc.addr
       - 0.0.0.0
       - --authrpc.port

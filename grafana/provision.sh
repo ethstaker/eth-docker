@@ -292,6 +292,16 @@ case "${CLIENT}" in
       | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
     handle_replacement "${status}" "${tmp}" "${file}"
     ;;
+  *xone* )
+    # xone_dashboard
+    url='https://raw.githubusercontent.com/xOneSH/xone-rs/main/ops/grafana/xone-overview.json'
+    file='/etc/grafana/provisioning/dashboards/xone_dashboard.json'
+    tmp=$(mktemp)
+    status=0
+    wget -t 3 -T 10 -qcO - "${url}" \
+      | jq 'walk(if . == "${datasource}" then "Prometheus" else . end)' >"${tmp}" || status=1
+    handle_replacement "${status}" "${tmp}" "${file}"
+    ;;
 esac
 
 # Provision remote signer dashboards
