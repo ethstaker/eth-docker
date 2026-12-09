@@ -66,11 +66,13 @@ services:
       - --http.port
       - ${EL_RPC_PORT:-8545}
       - --http.vhosts=*
+      - --http.corsdomain=*
       - --ws
       - --ws.addr
       - 0.0.0.0
       - --ws.port
       - ${EL_WS_PORT:-8546}
+      - --ws.origins=*
       - --metrics
       - --metrics.addr
       - 0.0.0.0

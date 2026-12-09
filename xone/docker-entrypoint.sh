@@ -139,6 +139,12 @@ case "${NODE_TYPE}" in
     echo "xOne default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
     __prune=""
     ;;
+  use-cl-zkproofs)
+    echo "ERROR: The node type ${NODE_TYPE} is designed to not run an execution layer client"
+    echo "Remove \"xone.yml\" from configuration, or change the node type"
+    sleep 30
+    exit 1
+    ;;
   *)
     echo "ERROR: The node type ${NODE_TYPE} is not known to Eth Docker's xOne implementation."
     sleep 30
@@ -159,6 +165,13 @@ install -m 600 /var/lib/ee-secret/jwtsecret /var/lib/xone/jwtsecret
 __strip_empty_args "$@"
 set -- "${__args[@]}"
 
+# Traces
+if [[ "${COMPOSE_FILE:-}" =~ (grafana\.yml|grafana-rootless\.yml) ]]; then
+  __trace="--tracing.otlp http://tempo:4318"
+else
+  __trace=""
+fi
+
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-exec "$@" ${__network} ${__prune} ${__ipv6} ${__verbosity} ${EL_EXTRAS}
+exec "$@" ${__network} ${__prune} ${__ipv6} ${__trace} ${__verbosity} ${EL_EXTRAS}
