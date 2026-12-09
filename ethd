@@ -4337,6 +4337,7 @@ update() {
   local eth_docker_tag
   local repo_free_space
   local regex
+  local network
 
   if [[ "$*" =~ --debug ]]; then
     __debug=1
@@ -4570,6 +4571,18 @@ update() {
   done
   if [[ "${ETHD_FRONTEND:-}" = "noninteractive" ]]; then
     __non_interactive=1
+  fi
+
+  if [[ -f "${__env_file}" ]]; then
+    var="NETWORK"
+    __get_value_from_env "${var}" "${__env_file}" "network"
+    if [[ "${network}" = "gnosis" ]]; then
+      echo "Gnosis Chain is no longer supported by ${__project_name}. Aborting the update."
+      echo "Your node keeps running on its current client images."
+      echo "To keep updating, set \"ETH_DOCKER_TAG\" in \"${__env_file}\" to the last ${__project_name} release that supports Gnosis,"
+      echo "see the release notes, and run \"${__me} update\" again."
+      exit 1
+    fi
   fi
 
   __migrate_env
