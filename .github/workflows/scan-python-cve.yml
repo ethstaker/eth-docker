@@ -11,22 +11,26 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - traefik-utils/app
+          - .github/test-tools
     defaults:
       run:
-        working-directory: traefik-utils/app
+        working-directory: ${{ matrix.project }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          python-version: '3.14'
-          cache: pip
-          cache-dependency-path: traefik-utils/app/requirements.txt
+          python-version: '3.15'
 
-      - name: Install pip-audit
-        run: python -m pip install pip-audit
+      - name: Export locked dependencies
+        run: uv export --locked --no-dev --format requirements.txt -o requirements.txt
 
-      - name: Scan requirements.txt for known vulnerabilities
-        run: pip-audit -r requirements.txt
+      - name: Scan dependencies for known vulnerabilities
+        run: uvx pip-audit -r requirements.txt --require-hashes --disable-pip

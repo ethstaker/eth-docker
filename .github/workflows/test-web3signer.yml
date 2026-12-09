@@ -9,8 +9,9 @@ env:
   ETHD_FRONTEND: ci
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"  # Daily at 3:17 AM UTC
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, labeled, unlabeled]
     branches: [main]
@@ -24,7 +25,7 @@ jobs:
     if: |
       contains(github.event.pull_request.labels.*.name, 'check-web3signer') ||
       contains(github.event.pull_request.labels.*.name, 'test-all') ||
-      github.event_name == 'push'
+      github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,6 +39,9 @@ jobs:
           source ./.github/helper.sh
           CORE_FILES=lighthouse.yml:geth.yml:web3signer.yml
           var=CORE_FILES
+          set_value_in_env
+          EL_NODE_TYPE=pre-osaka-expiry
+          var=EL_NODE_TYPE
           set_value_in_env
           FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
           var=FEE_RECIPIENT

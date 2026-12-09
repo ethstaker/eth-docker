@@ -6,6 +6,11 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec gosu gdconsensus docker-entrypoint.sh "$@"
 fi
 
+if [[ "${IPV6:-false}" = "true" && -n "${HOST_IP:-}" && "${HOST_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "WARNING: IPV6 is true, but HOST_IP is set to the IPv4 address ${HOST_IP}."
+  echo "IPv6 traffic should work outbound, but cannot work inbound, as P2P ports are only published on ${HOST_IP}."
+fi
+
 
 # Because we're oh-so-clever with + substitution and maxpeers, we may have empty args. Remove them
 __strip_empty_args() {
@@ -28,6 +33,28 @@ __normalize_int() {
   printf '%s' "${v}"
 }
 
+__normalize_float() {
+  local v=$1
+  local int_part
+  local frac_part
+
+  if [[ "${v}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    int_part="${v%%.*}"
+    frac_part=""
+    if [[ "${v}" == *.* ]]; then
+      frac_part="${v#*.}"
+    fi
+    # Strip leading zeros as text, as in __normalize_int
+    [[ "${int_part}" =~ ^0*([0-9]+)$ ]] && int_part="${BASH_REMATCH[1]}"
+    if [[ -n "${frac_part}" ]]; then
+      v="${int_part}.${frac_part}"
+    else
+      v="${int_part}"
+    fi
+  fi
+  printf '%s' "${v}"
+}
+
 
 if [[ -n "${JWT_SECRET}" ]]; then
   echo -n "${JWT_SECRET}" > /var/lib/grandine/ee-secret/jwtsecret
@@ -42,12 +69,32 @@ if [[ -O /var/lib/grandine/ee-secret/jwtsecret ]]; then
   chmod 666 /var/lib/grandine/ee-secret/jwtsecret
 fi
 
-if [[ ! -f /var/lib/grandine/wallet-password.txt ]]; then
+if [[ "${EMBEDDED_VC}" = "true" && ! -f /var/lib/grandine/wallet-password.txt ]]; then
   echo "Creating password for Grandine key wallet"
   head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1 > /var/lib/grandine/wallet-password.txt
 fi
 
-if [[ "${NETWORK}" =~ ^https?:// ]]; then
+if [[ "${NETWORK}" = "ephemery" ]]; then
+  config_dir_path="$(ephemery-config.sh /var/lib/grandine/testnet/ephemery)"
+  # Grandine names its data directory after CONFIG_NAME, which Ephemery sets to testnet. ephemery matches
+  # the /var/lib/grandine/${NETWORK} paths of wipe-cl-db and the keymanager
+  sed -i 's/^CONFIG_NAME:.*/CONFIG_NAME: ephemery/' "${config_dir_path}/config.yaml"
+  __network="--configuration-directory=${config_dir_path} --network=custom"
+  # A new iteration has a new genesis, and the beacon DB of the old one is for a dead chain
+  __iteration="$(basename "$(dirname "${config_dir_path}")")"
+  if [[ -f /var/lib/grandine/ephemery-iteration ]]; then
+    __old_iteration="$(cat /var/lib/grandine/ephemery-iteration)"
+    if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+      echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old beacon chain data"
+      rm -rf /var/lib/grandine/ephemery/beacon
+      if [[ "${EMBEDDED_VC}" = "true" ]]; then
+        echo "Removing the old slashing protection DB of the embedded validator client"
+        rm -f /var/lib/grandine/ephemery/validator/slashing_protection.sqlite*
+      fi
+    fi
+  fi
+  echo "${__iteration}" > /var/lib/grandine/ephemery-iteration
+elif [[ "${NETWORK}" =~ ^https?:// ]]; then
   echo "Custom testnet at ${NETWORK}"
   repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
   branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)
@@ -105,25 +152,57 @@ else
   __beacon_stats=""
 fi
 
+# Adjust RIGHT after each network's Glamsterdam hardfork
+# MEV Boost implies ePBS builders only on networks that haven't forked yet
+if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
+  __mev_active=1
+else
+  if [[ "${MEV_BOOST}" = "true" ]]; then
+    echo "MEV_BOOST is true, but MEV Boost is not used on ${NETWORK}. Ignoring it."
+  fi
+  __mev_active=0
+fi
+
 # Check whether we should use MEV Boost
-if [[ "${MEV_BOOST}" = "true" ]]; then
+if [[ "${__mev_active}" -eq 1 ]]; then
   __mev_boost="--builder-url ${MEV_NODE:-http://mev-boost:18550}"
   echo "MEV Boost enabled"
-  if [[ "${EMBEDDED_VC}" = "true" ]]; then
+else
+  __mev_boost=""
+fi
+
+# Check whether we should use ePBS
+if [[ "${EMBEDDED_VC}" = "true" ]]; then
+  if [[ "${__mev_active}" -eq 1 || "${EPBS_BUILDERS}" = "true" ]]; then
+    if [[ "${__mev_active}" -eq 1 ]]; then
+      if [[ "${EPBS_BUILDERS}" = "false" ]]; then
+        echo "ePBS builders are meant to be disabled, but MEV Boost is true, which will enable them anyway."
+        echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork to fix this."
+      else
+        echo "Update Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost."
+      fi
+    fi
+    if [[ "${EPBS_BUILDERS}" = "true" ]]; then
+      echo "ePBS builders enabled"
+    fi
+
     build_factor="$(__normalize_int "${EPBS_BUILD_FACTOR}")"
     if [[ "${build_factor}" = "maxprofit" ]]; then
       build_factor=100  # 100 means profit maximization, as in the keymanager API
     fi
     case "${build_factor}" in
       0|local)
-        __mev_boost=""
-        __mev_factor=""
-        echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
-        echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+        if [[ "${__mev_active}" -eq 1 ]]; then
+          __mev_boost=""
+          echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
+          echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+        fi
+        __mev_factor="--default-builder-boost-factor 0"
+        echo "Build blocks locally, use ePBS builders as fallback. EPBS_BUILD_FACTOR is ${build_factor}."
         ;;
       always)
         __mev_factor="--default-builder-boost-factor 18446744073709551615"
-        echo "Always prefer MEV builder blocks, EPBS_BUILD_FACTOR always"
+        echo "Always prefer ePBS builder blocks, EPBS_BUILD_FACTOR always"
         ;;
       "")
         __mev_factor=""
@@ -138,18 +217,32 @@ if [[ "${MEV_BOOST}" = "true" ]]; then
             build_factor=18446744073709551615
           fi
           __mev_factor="--default-builder-boost-factor ${build_factor}"
-          echo "Enabled MEV Build Factor of ${build_factor}"
+          echo "Enabled ePBS Build Factor of ${build_factor}"
         else
           __mev_factor=""
           echo "WARNING: EPBS_BUILD_FACTOR has an invalid value of \"${build_factor}\""
         fi
         ;;
     esac
+    if [[ -n "${EPBS_MIN_BID}" ]]; then
+      min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
+      if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
+        __mev_factor+=" --default-builder-min-bid ${min_bid_gwei}"
+      else
+        echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
+      fi
+    fi
+    # Compose keeps the newlines of a multi-line EPBS_BUILDER_URLS, which would create an empty entry from "url,<newline>"
+    builder_urls="${EPBS_BUILDER_URLS//[[:space:]]/}"
+    if [[ -n "${builder_urls}" ]]; then
+      __mev_factor+=" --payload-builder-urls ${builder_urls}"
+    fi
   else
-    __mev_factor=""
+    __mev_factor="--default-builder-boost-factor 0"
+    echo "Build blocks locally, use ePBS builders as fallback"
   fi
 else
-  __mev_boost=""
   __mev_factor=""
 fi
 
@@ -230,6 +323,9 @@ while true; do
   fi
 done
 
+# Belt and suspenders. Already blanked in the compose yaml, but be sure
+[[ "${EMBEDDED_VC}" = "true" ]] || VC_EXTRAS=""
+
 # Word splitting is desired for the command line parameters
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086,SC2153
 exec "$@" ${__network} ${__w3s_url} "${__graffiti_args[@]}" ${__mev_boost} ${__mev_factor} ${__checkpoint_sync} ${__prune} ${__beacon_stats} ${__ipv6} ${__doppel} ${__trace} ${CL_EXTRAS} ${VC_EXTRAS}

@@ -1,6 +1,6 @@
 ---
 default_language_version:
-  python: python3.14
+  python: python3.15
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -45,6 +45,7 @@ repos:
           - types-requests
           - cloudflare
           - tenacity
+          - types-pexpect
         args: [--strict]
         exclude: ^traefik-utils/app/tests/
 
@@ -63,7 +64,7 @@ repos:
 
   # Dockerfiles
   - repo: https://github.com/hadolint/hadolint
-    rev: b3db4dd2cb10607a53ebb87f2105bfceb9eb19b4
+    rev: 3bcd182c6a662f76c0e15617bdca613b3f1b1bed
     hooks:
       - id: hadolint-docker
 

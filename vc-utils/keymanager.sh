@@ -232,6 +232,9 @@ get-grandine-wallet() {
   if [[ -f /var/lib/grandine/wallet-password.txt ]]; then
     echo "The password for the Grandine wallet is:"
     cat /var/lib/grandine/wallet-password.txt
+  elif [[ -f /var/lib/grandine-vc/wallet-password.txt ]]; then
+    echo "The password for the Grandine wallet is:"
+    cat /var/lib/grandine-vc/wallet-password.txt
   else
     echo "No stored password found for a Grandine wallet."
   fi
@@ -406,28 +409,6 @@ gas-delete() {
 }
 
 
-# Some clients, Lighthouse among them, return the graffiti as the raw 32-byte block field in hex.
-# Plain-text graffiti is at most 32 bytes, so "0x" and 64 hex digits can only be that encoding.
-__graffiti_text() {
-  local graffiti=$1
-  local hex
-  local bytes=""
-  local i
-
-  if [[ ! "${graffiti}" =~ ^0x[0-9a-fA-F]{64}$ ]]; then
-    printf '%s\n' "${graffiti}"
-    return
-  fi
-  hex=${graffiti#0x}
-# Zero bytes are the padding, and would print as invisible NULs anywhere else
-  for (( i=0; i<${#hex}; i+=2 )); do
-    [[ "${hex:i:2}" = "00" ]] && continue
-    bytes+="\\x${hex:i:2}"
-  done
-  printf '%b\n' "${bytes}"
-}
-
-
 graffiti-get() {
   local failed=0
 
@@ -439,7 +420,7 @@ graffiti-get() {
     __http_method=GET
     __call_api
     case "${__code}" in
-      200) echo "The graffiti for the validator with public key ${__pubkey} is:"; __graffiti_text "$(echo "${__result}" | jq -r '.data.graffiti')";;
+      200) echo "The graffiti for the validator with public key ${__pubkey} is:"; echo "${__result}" | jq -r '.data.graffiti';;
       400) echo "The pubkey was formatted wrong. Error: $(__print_jq_message "${__result}" '.message')"; (( failed+=1 ));;
       401) echo "No authorization token found. This is a bug. Error: $(__print_jq_message "${__result}" '.message')"; exit 70;;
       403) echo "The authorization token is invalid. Error: $(__print_jq_message "${__result}" '.message')"; exit 1;;
@@ -497,8 +478,7 @@ graffiti-delete() {
     __http_method=DELETE
     __call_api
     case "${__code}" in
-# Prysm answers 200 instead of the 204 the spec asks for. Drop the 200 once Prysm is fixed.
-      200|204) echo "The graffiti for the validator with public key ${__pubkey} was set back to default."; (( deleted+=1 ));;
+      204) echo "The graffiti for the validator with public key ${__pubkey} was set back to default."; (( deleted+=1 ));;
       400) echo "The pubkey was formatted wrong. Error: $(__print_jq_message "${__result}" '.message')"; (( failed+=1 ));;
       401) echo "No authorization token found. This is a bug. Error: $(__print_jq_message "${__result}" '.message')"; exit 70;;
       403) echo "A graffiti was found for ${__pubkey}, but cannot be deleted. It may be in a configuration file. Message: $(__print_jq_message "${__result}" '.message')";;
@@ -653,6 +633,8 @@ __builder_check_document() {
   local file=$1
   local count
   local dupes
+  local empty_auth
+  local bad_auth
   local long_urls
   local no_url
 
@@ -684,6 +666,19 @@ __builder_check_document() {
   long_urls=$(jq -r '[.builders[] | select(.url | length > 2048)] | length' "${file}")
   if [[ "${long_urls}" -gt 0 ]]; then
     echo "A builder url can be at most 2048 characters long."
+    exit 1
+  fi
+  empty_auth=$(jq -r '[.builders[] | select(has("auth_data") and (.auth_data == "" or .auth_data == "0x"))] | length' "${file}")
+  if [[ "${empty_auth}" -gt 0 ]]; then
+    echo "A builder's \"auth_data\" cannot be empty. Either give it a value, or leave it out"
+    echo "to have it derived from the builder's url."
+    exit 1
+  fi
+  bad_auth=$(jq -r '[.builders[] | select(has("auth_data") and .auth_data != null)
+    | select(.auth_data | (type == "string" and test("\\A0x(?:[a-fA-F0-9]{2}){1,4096}\\z")) | not)] | length' "${file}")
+  if [[ "${bad_auth}" -gt 0 ]]; then
+    echo "A builder's \"auth_data\" needs to be 0x followed by hex-encoded bytes, at most 4096 bytes,"
+    echo "for example \"0x68747470733a2f2f6275696c6465722e6578616d706c652e636f6d\" for https://builder.example.com."
     exit 1
   fi
 # No two entries may share both url and auth_data. An omitted auth_data is derived from the url,

@@ -5,20 +5,31 @@
 
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  - package-ecosystem: "uv"
     allow:
       - dependency-type: "all"
     cooldown:
       default-days: 7
-    directories:
-      - "*"
+    directory: "/traefik-utils/app"
     schedule:
       interval: "weekly"
     groups:
       pydantic-deps:
         patterns:
           - "pydantic*"
-      pip-deps:
+      uv-deps:
+        patterns:
+          - "*"
+  - package-ecosystem: "uv"
+    allow:
+      - dependency-type: "all"
+    cooldown:
+      default-days: 7
+    directory: "/.github/test-tools"
+    schedule:
+      interval: "weekly"
+    groups:
+      test-tools-deps:
         patterns:
           - "*"
   - package-ecosystem: "docker"

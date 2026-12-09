@@ -1,6 +1,7 @@
 # hadolint global ignore=DL3007,DL3008,DL3016,DL3022,DL3059,DL3066,DL4006
 # Build Prysm in a stock Go build container
-FROM golang:1.27-trixie AS builder
+# Prysm builds with the Go version in its go.mod. Its ssz codegen fails on Go 1.27
+FROM golang:1.26-trixie AS builder
 
 # Here only to avoid build-time errors
 ARG DOCKER_TAG
@@ -32,6 +33,15 @@ RUN bash -eo pipefail <<'EOF'
     git checkout build-pr
   else
     git checkout "$TARGET"
+  fi
+  # Go 1.26.11+ rejects hashtree's .syso, a static archive. Build it from source as one object, like Prysm's Bazel patch
+  if go list -m github.com/OffchainLabs/hashtree >/dev/null 2>&1; then
+    go mod download github.com/OffchainLabs/hashtree
+    cp -r "$(go list -m -f '{{.Dir}}' github.com/OffchainLabs/hashtree)" /go/src/hashtree
+    chmod -R u+w /go/src/hashtree
+    make -C /go/src/hashtree/src
+    ld -r --whole-archive /go/src/hashtree/build/lib/libhashtree.a -o "/go/src/hashtree/hashtree_linux_$(go env GOARCH).syso"
+    go mod edit -replace github.com/OffchainLabs/hashtree=/go/src/hashtree
   fi
   make build beacon-chain
   make build validator

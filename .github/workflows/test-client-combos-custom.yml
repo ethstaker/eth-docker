@@ -9,8 +9,6 @@ env:
   ETHD_FRONTEND: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, labeled, unlabeled]
     branches: [main]
@@ -32,10 +30,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: 3.14
+          python-version: 3.15
           cache: 'pip'
       - name: Lint sources
-        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946 # v3.0.2
+        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946  # v3.0.2
         with:
           extra_args: --all-files --show-diff-on-failure
 
@@ -89,6 +87,14 @@ jobs:
             test_vc: false
           - env: |-
               CORE_FILES=lighthouse.yml:ethrex.yml
+              EL_NODE_TYPE=pre-merge-expiry
+              FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
+            test_cl: true
+            test_el: true
+            test_vc: true
+          - env: |-
+              CORE_FILES=lighthouse.yml:xone.yml
+              EL_NODE_TYPE=pre-merge-expiry
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
             test_el: true
@@ -131,12 +137,14 @@ jobs:
             test_vc: true
           - env: |-
               CORE_FILES=prysm.yml:geth.yml
+              EL_NODE_TYPE=pre-osaka-expiry
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
             test_el: true
             test_vc: true
           - env: |-
               CORE_FILES=prysm-cl-only.yml:prysm-vc-only.yml:geth.yml
+              EL_NODE_TYPE=pre-osaka-expiry
               CL_NODE=consensus:4000
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true

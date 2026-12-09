@@ -6,6 +6,11 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec gosu teku docker-entrypoint.sh "$@"
 fi
 
+if [[ "${IPV6:-false}" = "true" && -n "${HOST_IP:-}" && "${HOST_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "WARNING: IPV6 is true, but HOST_IP is set to the IPv4 address ${HOST_IP}."
+  echo "IPv6 traffic should work outbound, but cannot work inbound, as P2P ports are only published on ${HOST_IP}."
+fi
+
 
 # Because we're oh-so-clever with + substitution and maxpeers, we may have empty args. Remove them
 __strip_empty_args() {
@@ -131,7 +136,7 @@ fi
 
 # Check whether we should use MEV Boost
 # Adjust RIGHT after each network's Glamsterdam hardfork
-if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(sepolia|hoodi|mainnet)$ ]]; then
+if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
   __mev_boost="--builder-endpoint=${MEV_NODE:-http://mev-boost:18550}"
   echo "MEV Boost enabled"
   if [[ "${EMBEDDED_VC}" = "true" ]]; then
@@ -184,7 +189,7 @@ fi
 if [[ "${EMBEDDED_VC}" = "true" ]]; then
   # Adjust RIGHT after each network's Glamsterdam hardfork
   # MEV Boost implies ePBS builders only on networks that haven't forked yet
-  if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(sepolia|hoodi|mainnet)$ ]]; then
+  if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
     __mev_active=1
   else
     __mev_active=0
@@ -210,16 +215,16 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
     fi
     case "${build_factor}" in
       0|local)
-        __epbs="--Xbuilder-boost-factor=0"
+        __epbs="--builder-boost-factor=0 --p2p-builder-boost-factor=0"
         echo "Build blocks locally, use ePBS builders as fallback. EPBS_BUILD_FACTOR is ${build_factor}."
         ;;
       always)
-        __epbs="--Xbuilder-boost-factor=18446744073709551615"
+        __epbs="--builder-boost-factor=18446744073709551615 --p2p-builder-boost-factor=18446744073709551615"
         echo "Always prefer ePBS builder blocks, EPBS_BUILD_FACTOR always"
         ;;
       "")
         __epbs=""
-        echo "Use default --Xbuilder-boost-factor"
+        echo "Use default --builder-boost-factor/--p2p-builder-boost-factor"
         ;;
       *)
         if [[ "${build_factor}" =~ ^[1-9][0-9]{0,19}$ ]]; then
@@ -229,7 +234,7 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
             echo "EPBS_BUILD_FACTOR ${build_factor} exceeds the 64-bit maximum, capping it to 18446744073709551615"
             build_factor=18446744073709551615
           fi
-          __epbs="--Xbuilder-boost-factor=${build_factor}"
+          __epbs="--builder-boost-factor=${build_factor} --p2p-builder-boost-factor=${build_factor}"
           echo "Enabled ePBS Build Factor of ${build_factor}"
         else
           __epbs=""
@@ -241,7 +246,7 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
       min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
       if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
         min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
-        __epbs+=" --Xbuilder-min-bid=${min_bid_gwei}"
+        __epbs+=" --builder-min-bid=${min_bid_gwei} --p2p-builder-min-bid=${min_bid_gwei}"
       else
         echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
       fi
@@ -249,10 +254,10 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
   # Compose keeps the newlines of a multi-line EPBS_BUILDER_URLS, which would create an empty entry from "url,<newline>"
     builder_urls="${EPBS_BUILDER_URLS//[[:space:]]/}"
     if [[ -n "${builder_urls}" ]]; then
-      __epbs+=" --Xbuilder-urls=${builder_urls}"
+      __epbs+=" --builder-urls=${builder_urls}"
     fi
   else
-    __epbs="--Xbuilder-boost-factor=0"
+    __epbs="--builder-boost-factor=0 --p2p-builder-boost-factor=0"
     echo "Build blocks locally, use ePBS builders as fallback"
   fi
 else

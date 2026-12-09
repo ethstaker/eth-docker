@@ -76,22 +76,21 @@ shopt -s extglob
 # Assumed to be mutually exclusive
 case "${CLIENT}" in
   *prysm* )
-    #  prysm_small
-    url='https://www.offchainlabs.com/prysm/docs/assets/files/small_amount_validators-372a4e8caa631260e6c951d4d81c3283.json/'
-    file='/etc/grafana/provisioning/dashboards/prysm_small.json'
+    # Official Grafana 13+ v2 beacon-node dashboard. Title is spec.title.
+    # Pinned to the OffchainLabs/prysm-documentation commit that added the file.
+    # System/Replay panels filter job="beacon" (see metrics.job on the consensus service).
+    url='https://raw.githubusercontent.com/OffchainLabs/prysm-documentation/c0d5c52d9a917f77d46c12ed8d98c2bee9fda078/static/assets/grafana-dashboards/beacon_node.json'
+    file='/etc/grafana/provisioning/dashboards/prysm_beacon_node.json'
     tmp=$(mktemp)
     status=0
-    wget -t 3 -T 10 -qcO - "${url}" | jq '.title = "Prysm Dashboard"' \
+    wget -t 3 -T 10 -qcO - "${url}" | jq '.spec.title = "Prysm Beacon Node"' \
       | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
     handle_replacement "${status}" "${tmp}" "${file}"
-    #  prysm_more_10
-    url='https://www.offchainlabs.com/prysm/docs/assets/files/big_amount_validators-0ed1a1ead364ced51d5d92ddc19db229.json/'
-    file='/etc/grafana/provisioning/dashboards/prysm_big.json'
-    tmp=$(mktemp)
-    status=0
-    wget -t 3 -T 10 -qcO - "${url}" | jq '.title = "Prysm Dashboard Many Validators"' \
-      | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
-    handle_replacement "${status}" "${tmp}" "${file}"
+    # Remove the old hashed-docs-site boards if a previous provision left them behind.
+    rm -f /etc/grafana/provisioning/dashboards/prysm_small.json \
+      /etc/grafana/provisioning/dashboards/prysm_small.json.sha1sum \
+      /etc/grafana/provisioning/dashboards/prysm_big.json \
+      /etc/grafana/provisioning/dashboards/prysm_big.json.sha1sum
     ;;
   *lighthouse.yml* )
     #  lighthouse_summary
@@ -293,6 +292,16 @@ case "${CLIENT}" in
       | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
     handle_replacement "${status}" "${tmp}" "${file}"
     ;;
+  *xone* )
+    # xone_dashboard
+    url='https://raw.githubusercontent.com/xOneSH/xone-rs/main/ops/grafana/xone-overview.json'
+    file='/etc/grafana/provisioning/dashboards/xone_dashboard.json'
+    tmp=$(mktemp)
+    status=0
+    wget -t 3 -T 10 -qcO - "${url}" \
+      | jq 'walk(if . == "${datasource}" then "Prometheus" else . end)' >"${tmp}" || status=1
+    handle_replacement "${status}" "${tmp}" "${file}"
+    ;;
 esac
 
 # Provision remote signer dashboards
@@ -437,17 +446,24 @@ if [[ "${status}" -eq 0 ]]; then
 fi
 handle_replacement "${status}" "${tmp}" "${file}"
 
-# Ethereum Metrics Exporter Dashboard
-id=16277
-status=0
-revision=$(wget -t 3 -T 10 -qO - https://grafana.com/api/dashboards/${id} | jq -r .revision) || status=1
-url="https://grafana.com/api/dashboards/${id}/revisions/${revision}/download"
+# Ethereum Metrics Exporter Dashboard, unless the exporter is disabled
 file='/etc/grafana/provisioning/dashboards/ethereum-metrics-exporter-single.json'
-if [[ "${status}" -eq 0 ]]; then
-  tmp=$(mktemp)
-  wget -t 3 -T 10 -qcO - "${url}" | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
-fi
-handle_replacement "${status}" "${tmp}" "${file}"
+case "${CLIENT}" in
+  *grafana-for-vc.yml* )
+    rm -f "${file}"
+    ;;
+  * )
+    id=16277
+    status=0
+    revision=$(wget -t 3 -T 10 -qO - https://grafana.com/api/dashboards/${id} | jq -r .revision) || status=1
+    url="https://grafana.com/api/dashboards/${id}/revisions/${revision}/download"
+    if [[ "${status}" -eq 0 ]]; then
+      tmp=$(mktemp)
+      wget -t 3 -T 10 -qcO - "${url}" | jq 'walk(if . == "${DS_PROMETHEUS}" then "Prometheus" else . end)' >"${tmp}" || status=1
+    fi
+    handle_replacement "${status}" "${tmp}" "${file}"
+    ;;
+esac
 
 tree /etc/grafana/provisioning/
 

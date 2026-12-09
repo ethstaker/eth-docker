@@ -7,6 +7,11 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec gosu nethermind "${BASH_SOURCE[0]}" "$@"
 fi
 
+if [[ "${IPV6:-false}" = "true" && -n "${HOST_IP:-}" && "${HOST_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "WARNING: IPV6 is true, but HOST_IP is set to the IPv4 address ${HOST_IP}."
+  echo "IPv6 traffic should work outbound, but cannot work inbound, as P2P ports are only published on ${HOST_IP}."
+fi
+
 
 # Because we're oh-so-clever with + substitution and maxpeers, we may have empty args. Remove them
 __strip_empty_args() {
@@ -25,6 +30,28 @@ __normalize_int() {
   # Strip leading zeros as text. Arithmetic would overflow on the largest boost factors
   if [[ "${v}" =~ ^0*([0-9]+)$ ]]; then
     v="${BASH_REMATCH[1]}"
+  fi
+  printf '%s' "${v}"
+}
+
+__normalize_float() {
+  local v=$1
+  local int_part
+  local frac_part
+
+  if [[ "${v}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    int_part="${v%%.*}"
+    frac_part=""
+    if [[ "${v}" == *.* ]]; then
+      frac_part="${v#*.}"
+    fi
+    # Strip leading zeros as text, as in __normalize_int
+    [[ "${int_part}" =~ ^0*([0-9]+)$ ]] && int_part="${BASH_REMATCH[1]}"
+    if [[ -n "${frac_part}" ]]; then
+      v="${int_part}.${frac_part}"
+    else
+      v="${int_part}"
+    fi
   fi
   printf '%s' "${v}"
 }
@@ -53,7 +80,24 @@ fi
 # This will be set by custom network code or named network node type code
 __prune=""
 
-if [[ "${NETWORK}" =~ ^https?:// ]]; then
+config_dir_path=""
+if [[ "${NETWORK}" = "ephemery" ]]; then
+  config_dir_path="$(ephemery-config.sh /var/lib/nethermind/testnet/ephemery)"
+  # Ephemery ships no chainspec.json; Nethermind reads the Geth genesis.json just as well
+  __chainspec="${config_dir_path}/genesis.json"
+  # A new iteration has a new genesis, and the chain data of the old one is for a dead chain.
+  # ee-secret is the JWT secret volume and testnet holds the Ephemery configs; both stay.
+  __iteration="$(basename "$(dirname "${config_dir_path}")")"
+  if [[ -f /var/lib/nethermind/ephemery-iteration ]]; then
+    __old_iteration="$(cat /var/lib/nethermind/ephemery-iteration)"
+    if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+      echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old chain data"
+      find /var/lib/nethermind -mindepth 1 -maxdepth 1 ! -name ee-secret ! -name testnet \
+        ! -name ephemery-iteration -exec rm -rf {} +
+    fi
+  fi
+  echo "${__iteration}" > /var/lib/nethermind/ephemery-iteration
+elif [[ "${NETWORK}" =~ ^https?:// ]]; then
   echo "Custom testnet at ${NETWORK}"
   repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
   branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)
@@ -69,6 +113,9 @@ if [[ "${NETWORK}" =~ ^https?:// ]]; then
     git pull origin "${branch}"
   fi
   config_dir_path="/var/lib/nethermind/testnet/${config_dir}"
+  __chainspec="${config_dir_path}/chainspec.json"
+fi
+if [[ -n "${config_dir_path}" ]]; then
   if [[ -f "${config_dir_path}/enodes.txt" ]]; then
     bootnodes="$(paste -sd, "${config_dir_path}/enodes.txt")"
   else
@@ -84,7 +131,7 @@ if [[ "${NETWORK}" =~ ^https?:// ]]; then
   elif [[ -n "${v5_bootnodes}" ]]; then
     bootnodes="${v5_bootnodes}"
   fi
-  __network="--config none.cfg --Init.ChainSpecPath=${config_dir_path}/chainspec.json --Discovery.Bootnodes=${bootnodes}"
+  __network="--config none.cfg --Init.ChainSpecPath=${__chainspec} --Discovery.Bootnodes=${bootnodes}"
   if [[ ! "${NODE_TYPE}" = "archive" ]]; then
     __prune="--Pruning.Mode=None"
   fi
@@ -112,7 +159,7 @@ if [[ ! -f /var/lib/nethermind/flatdb ]]; then
 fi
 
 # Only configure prune parameters for named networks, non-archive and Patricia DB
-if [[ ! "${NETWORK}" =~ ^https?:// && "${NODE_TYPE}" != "archive" && "${__patricia}" -eq 1 ]]; then
+if [[ -z "${config_dir_path}" && "${NODE_TYPE}" != "archive" && "${__patricia}" -eq 1 ]]; then
   memtotal=$(awk '/MemTotal/ {printf "%d", int($2/1024/1024)}' /proc/meminfo)
   parallel=$(($(nproc)/4))
   if [[ "${parallel}" -lt 2 ]]; then
@@ -240,7 +287,7 @@ fi
 
 # EraE import
 __ere=""
-if [[ -n "${ERE_URL}" && ! "${NETWORK}" =~ ^https?:// ]]; then  # Named network
+if [[ -n "${ERE_URL}" && -z "${config_dir_path}" ]]; then  # Named network
   if [[ "${NODE_TYPE}" = "rolling-expiry" ]]; then
     echo "Nethermind is configured for ${NODE_TYPE}, skipping EraE import."
   else
@@ -256,8 +303,8 @@ if [[ -n "${__ere}" ]]; then
   echo "${__ere}"
 fi
 
-if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1)?\.yml ]]; then
-  if [[ ! -f /var/lib/grandine/wallet-password.txt ]]; then
+if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1|-cl-only)?\.yml ]]; then
+  if [[ "${EMBEDDED_VC}" = "true" && ! -f /var/lib/grandine/wallet-password.txt ]]; then
     echo "Creating password for Grandine key wallet"
     head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1 > /var/lib/grandine/wallet-password.txt
   fi
@@ -272,7 +319,27 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1)?\.yml ]]; then
     __grandine+=" --grandine-validator-api-address 0.0.0.0 --grandine-validator-api-port ${KEY_API_PORT:-7500} --grandine-validator-api-allowed-origins=*"
   fi
 
-  if [[ "${NETWORK}" =~ ^https?:// ]]; then
+  if [[ "${NETWORK}" = "ephemery" ]]; then
+    config_dir_path="$(ephemery-config.sh /var/lib/grandine/testnet/ephemery)"
+    # Grandine names its data directory after CONFIG_NAME, which Ephemery sets to testnet. ephemery matches
+    # the /var/lib/grandine/${NETWORK} paths of wipe-cl-db and the keymanager
+    sed -i 's/^CONFIG_NAME:.*/CONFIG_NAME: ephemery/' "${config_dir_path}/config.yaml"
+    __grandine+=" --grandine-configuration-directory=${config_dir_path} --grandine-network=custom"
+    # A new iteration has a new genesis, and the beacon DB of the old one is for a dead chain
+    __iteration="$(basename "$(dirname "${config_dir_path}")")"
+    if [[ -f /var/lib/grandine/ephemery-iteration ]]; then
+      __old_iteration="$(cat /var/lib/grandine/ephemery-iteration)"
+      if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+        echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old Grandine beacon chain data"
+        rm -rf /var/lib/grandine/ephemery/beacon
+        if [[ "${EMBEDDED_VC}" = "true" ]]; then
+          echo "Removing the old slashing protection DB of the embedded Grandine validator client"
+          rm -f /var/lib/grandine/ephemery/validator/slashing_protection.sqlite*
+        fi
+      fi
+    fi
+    echo "${__iteration}" > /var/lib/grandine/ephemery-iteration
+  elif [[ "${NETWORK}" =~ ^https?:// ]]; then
     echo "Custom testnet at ${NETWORK}"
     repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
     branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)
@@ -325,25 +392,57 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1)?\.yml ]]; then
     echo "Grandine beacon stats API enabled"
   fi
 
+# Adjust RIGHT after each network's Glamsterdam hardfork
+# MEV Boost implies ePBS builders only on networks that haven't forked yet
+  if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
+    __mev_active=1
+  else
+    if [[ "${MEV_BOOST}" = "true" ]]; then
+      echo "MEV_BOOST is true, but MEV Boost is not used on ${NETWORK}. Ignoring it."
+    fi
+    __mev_active=0
+  fi
+
 # Check whether we should use MEV Boost
-  if [[ "${MEV_BOOST}" = "true" ]]; then
+  if [[ "${__mev_active}" -eq 1 ]]; then
     __mev_boost=" --grandine-builder-url ${MEV_NODE:-http://mev-boost:18550}"
     echo "Grandine MEV Boost enabled"
-    if [[ "${EMBEDDED_VC}" = "true" ]]; then
+  else
+    __mev_boost=""
+  fi
+
+# Check whether we should use ePBS
+  if [[ "${EMBEDDED_VC}" = "true" ]]; then
+    if [[ "${__mev_active}" -eq 1 || "${EPBS_BUILDERS}" = "true" ]]; then
+      if [[ "${__mev_active}" -eq 1 ]]; then
+        if [[ "${EPBS_BUILDERS}" = "false" ]]; then
+          echo "ePBS builders are meant to be disabled, but MEV Boost is true, which will enable them anyway."
+          echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork to fix this."
+        else
+          echo "Update Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost."
+        fi
+      fi
+      if [[ "${EPBS_BUILDERS}" = "true" ]]; then
+        echo "ePBS builders enabled"
+      fi
+
       build_factor="$(__normalize_int "${EPBS_BUILD_FACTOR}")"
       if [[ "${build_factor}" = "maxprofit" ]]; then
         build_factor=100  # 100 means profit maximization, as in the keymanager API
       fi
       case "${build_factor}" in
         0|local)
-          __mev_boost=""
-          __mev_factor=""
-          echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
-          echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+          if [[ "${__mev_active}" -eq 1 ]]; then
+            __mev_boost=""
+            echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
+            echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+          fi
+          __mev_factor=" --grandine-default-builder-boost-factor 0"
+          echo "Build blocks locally, use ePBS builders as fallback. EPBS_BUILD_FACTOR is ${build_factor}."
           ;;
         always)
           __mev_factor=" --grandine-default-builder-boost-factor 18446744073709551615"
-          echo "Always prefer MEV builder blocks, EPBS_BUILD_FACTOR always"
+          echo "Always prefer ePBS builder blocks, EPBS_BUILD_FACTOR always"
           ;;
         "")
           __mev_factor=""
@@ -358,17 +457,35 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1)?\.yml ]]; then
               build_factor=18446744073709551615
             fi
             __mev_factor=" --grandine-default-builder-boost-factor ${build_factor}"
-            echo "Enabled MEV Build Factor of ${build_factor}"
+            echo "Enabled ePBS Build Factor of ${build_factor}"
           else
             __mev_factor=""
             echo "WARNING: EPBS_BUILD_FACTOR has an invalid value of \"${build_factor}\""
           fi
           ;;
       esac
-      __mev_boost+="${__mev_factor}"
+      if [[ -n "${EPBS_MIN_BID}" ]]; then
+        min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
+        if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+          min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
+          __mev_factor+=" --grandine-default-builder-min-bid ${min_bid_gwei}"
+        else
+          echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
+        fi
+      fi
+      # Compose keeps the newlines of a multi-line EPBS_BUILDER_URLS, which would create an empty entry from "url,<newline>"
+      builder_urls="${EPBS_BUILDER_URLS//[[:space:]]/}"
+      if [[ -n "${builder_urls}" ]]; then
+        __mev_factor+=" --grandine-payload-builder-urls ${builder_urls}"
+      fi
+    else
+      __mev_factor=" --grandine-default-builder-boost-factor 0"
+      echo "Build blocks locally, use ePBS builders as fallback"
     fi
-    __grandine+="${__mev_boost}"
+  else
+    __mev_factor=""
   fi
+  __grandine+="${__mev_boost}${__mev_factor}"
 
   if [[ "${IPV6}" = "true" ]]; then
     echo "Configuring Grandine to listen on IPv6 ports"
@@ -410,11 +527,24 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1)?\.yml ]]; then
   export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
   fi
 
-  __grandine+=" ${CL_EXTRAS} ${VC_EXTRAS}"
+  __grandine+=" ${CL_EXTRAS}"
+  # VC_EXTRAS belongs to a separate VC unless Grandine runs its embedded one
+  if [[ "${EMBEDDED_VC}" = "true" ]]; then
+    __grandine+=" ${VC_EXTRAS}"
+  fi
   echo "Grandine plugin will be launched with these parameters: ${__grandine}" "${__grandine_graffiti_args[@]}"
 else
   __grandine=""
   __grandine_graffiti_args=()
+fi
+
+# Remove when Nethermind drops Patricia support
+# Set by "ethd migrate-nethermind". Nethermind exits when the import is done, and restarts on FlatDB
+__migrate=""
+if [[ -f /var/lib/nethermind/migrate-flatdb ]]; then
+  rm -f /var/lib/nethermind/migrate-flatdb  # Remove first, so a failed migration doesn't loop
+  echo "Migrating Nethermind database to FlatDB. Nethermind will stop when done, and restart on FlatDB."
+  __migrate="--FlatDb.ImportFromPruningTrieState=true --FlatDb.DropPruningTrieState=true"
 fi
 
 __strip_empty_args "$@"
@@ -422,4 +552,4 @@ set -- "${__args[@]}"
 
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-exec "$@" ${__datadir} ${__network} ${__prune} ${__ere} ${__grandine} "${__grandine_graffiti_args[@]}" ${EL_EXTRAS}
+exec "$@" ${__datadir} ${__network} ${__prune} ${__ere} ${__grandine} "${__grandine_graffiti_args[@]}" ${__migrate} ${EL_EXTRAS}

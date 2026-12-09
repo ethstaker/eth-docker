@@ -11,6 +11,8 @@ services:
     restart: "unless-stopped"
     build:
       context: ./ethrex
+      additional_contexts:
+        ephemery: ./ephemery
       dockerfile: ${ETHREX_DOCKERFILE}
       args:
         - BUILD_TARGET=${ETHREX_SRC_BUILD_TARGET:-$$(git describe --tags $$(git rev-list --tags --max-count=1))}
@@ -27,6 +29,7 @@ services:
       - NODE_TYPE=${EL_NODE_TYPE:-pre-merge-expiry}
       - NETWORK=${NETWORK}
       - IPV6=${IPV6:-false}
+      - HOST_IP=${HOST_IP:-}
     volumes:
       - ethrex-el-data:/var/lib/ethrex
       - /etc/localtime:/etc/localtime:ro

@@ -9,8 +9,9 @@ env:
   ETHD_FRONTEND: ci
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"  # Daily at 3:17 AM UTC
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, labeled, unlabeled]
     branches: [main]
@@ -24,30 +25,33 @@ jobs:
     name: Lint sources
     if: |
       contains(join(github.event.pull_request.labels.*.name, ','), 'test-')
-      || github.event_name == 'push'
+      || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: 3.14
+          python-version: 3.15
           cache: 'pip'
       - name: Lint sources
-        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946 # v3.0.2
+        uses: yorickdowne/pc-action@14ede0db48efa22fe0f9d70a47d23d811e2ba946  # v3.0.2
         with:
           extra_args: --all-files --show-diff-on-failure
 
   # Turns the labels into the matrix, so combos without a matching label never get a runner.
-  # A combo runs for either of its labels, for "test-all", and on every push to main.
+  # A combo runs for either of its labels, for "test-all", and on every scheduled or manual run on main.
+  # A combo's optional skip_env drops the env_vars entries that start with any of its prefixes.
+  # GitHub caps one matrix at 256 configurations, so the selection is split in half across two jobs.
   select:
     if: |
       contains(join(github.event.pull_request.labels.*.name, ','), 'test-')
-      || github.event_name == 'push'
+      || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      include: ${{ steps.select.outputs.include }}
+      include_a: ${{ steps.select.outputs.include_a }}
+      include_b: ${{ steps.select.outputs.include_b }}
     steps:
       - name: Select combos from labels
         id: select
@@ -55,16 +59,18 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           EVENT: ${{ github.event_name }}
         run: |
+          # Vero is pinned to the Hoodi-only v1.5.0-rc.1 for its ePBS flags.
+          # Remove the pin once Vero 1.5.0 or later is GA for mainnet
           combos='[
             {"labels": ["test-vero"],
              "env": ["CORE_FILES=nimbus-cl-only.yml:vero-vc-only.yml:nethermind.yml:web3signer.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
-                     "WEB3SIGNER=true"],
+                     "WEB3SIGNER=true",
+                     "VERO_DOCKER_TAG=v1.5.0-rc.1"],
              "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-caplin"],
              "env": ["CORE_FILES=caplin.yml:erigon.yml:lodestar-vc-only.yml:mev-boost.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
-                     "CL_NODE=http://execution:5052",
                      "EL_EXTRAS=--torrent.download.rate 1mb"],
              "test_cl": false, "test_el": true, "test_vc": true},
             {"labels": ["test-nimbus-unified"],
@@ -72,15 +78,19 @@ jobs:
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
              "test_cl": true, "test_el": false, "test_vc": true},
             {"labels": ["test-grandine", "test-nimbus-el"],
+             "env": ["CORE_FILES=grandine.yml:nimbus-el.yml:mev-boost.yml",
+                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
+             "test_cl": true, "test_el": true, "test_vc": true},
+            {"labels": ["test-grandine"],
+             "env": ["CORE_FILES=grandine-cl-only.yml:grandine-vc-only.yml:nimbus-el.yml:mev-boost.yml",
+                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
+             "test_cl": true, "test_el": true, "test_vc": true},
+            {"labels": ["test-grandine"],
              "env": ["CORE_FILES=grandine-allin1.yml:nimbus-el.yml:mev-boost.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
              "test_cl": true, "test_el": true, "test_vc": false},
-            {"labels": ["test-grandine"],
-             "env": ["CORE_FILES=grandine-cl-only.yml:lighthouse-vc-only.yml:nimbus-el.yml:mev-boost.yml",
-                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
-             "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-grandine-plugin"],
-             "env": ["CORE_FILES=grandine-plugin.yml:lighthouse-vc-only.yml:nethermind.yml:mev-boost.yml",
+             "env": ["CORE_FILES=grandine-plugin.yml:nethermind.yml:mev-boost.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
                      "NM_DOCKER_REPO=sifrai/grandine",
                      "NM_DOCKER_TAG=unstable-nethermind"],
@@ -91,10 +101,27 @@ jobs:
                      "NM_DOCKER_REPO=sifrai/grandine",
                      "NM_DOCKER_TAG=unstable-nethermind"],
              "test_cl": false, "test_el": true, "test_vc": false},
+            {"labels": ["test-grandine-plugin"],
+             "env": ["CORE_FILES=grandine-plugin-cl-only.yml:grandine-vc-only.yml:nethermind.yml:mev-boost.yml",
+                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
+                     "NM_DOCKER_REPO=sifrai/grandine",
+                     "NM_DOCKER_TAG=unstable-nethermind"],
+             "test_cl": false, "test_el": true, "test_vc": true},
             {"labels": ["test-ethrex"],
              "env": ["CORE_FILES=lighthouse.yml:ethrex.yml:mev-boost.yml",
+                     "EL_NODE_TYPE=pre-merge-expiry",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
              "test_cl": true, "test_el": true, "test_vc": true},
+            {"labels": ["test-xone"],
+             "env": ["CORE_FILES=lighthouse.yml:xone.yml:mev-boost.yml",
+                     "EL_NODE_TYPE=pre-merge-expiry",
+                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
+             "test_cl": true, "test_el": true, "test_vc": true},
+            {"labels": ["test-ethlambda"],
+             "env": ["CORE_FILES=ethlambda-cl-only.yml:reth.yml",
+                     "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
+             "skip_env": ["MEV_BOOST=true", "CHECKPOINT_SYNC_URL="],
+             "test_cl": true, "test_el": true, "test_vc": false},
             {"labels": ["test-lighthouse", "test-reth"],
              "env": ["CORE_FILES=lighthouse.yml:reth.yml:mev-boost.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
@@ -121,10 +148,12 @@ jobs:
              "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-prysm", "test-geth"],
              "env": ["CORE_FILES=prysm.yml:geth.yml:mev-boost.yml",
+                     "EL_NODE_TYPE=pre-osaka-expiry",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
              "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-prysm"],
              "env": ["CORE_FILES=prysm-cl-only.yml:prysm-vc-only.yml:geth.yml:mev-boost.yml",
+                     "EL_NODE_TYPE=pre-osaka-expiry",
                      "CL_NODE=consensus:4000",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86"],
              "test_cl": true, "test_el": true, "test_vc": true},
@@ -145,33 +174,35 @@ jobs:
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=maxprofit",
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=always",
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=local",
-            "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=0",
+            "MEV_BOOST=true EPBS_MIN_BID=0.1 EPBS_BUILDER_URLS=https://hoodi.titanrelay.xyz,https://hoodi.aestus.live",
+            "MEV_BOOST=false EPBS_MIN_BID=0.1 EPBS_BUILDER_URLS=https://hoodi.titanrelay.xyz,https://hoodi.aestus.live",
             "MAX_BLOBS=6",
             "CL_MAX_PEER_COUNT=100 CL_MIN_PEER_COUNT=20 EL_MAX_PEER_COUNT=10",
             "IPV6=true",
-            "IPV6=false",
             "EL_NODE_TYPE=full",
             "CHECKPOINT_SYNC_URL="
           ]'
           include="$(jq -c --argjson labels "${LABELS}" --arg event "${EVENT}" --argjson env_vars "${env_vars}" '
             ($labels // []) as $l
             | [ .[] | . as $c
-                | select($event == "push" or any($l[]; . == "test-all" or IN($c.labels[])))
+                | select($event != "pull_request" or any($l[]; . == "test-all" or IN($c.labels[])))
                 | $env_vars[] as $v
+                | select(any($c.skip_env[]?; . as $p | $v | startswith($p)) | not)
                 | $c + {"env-var": $v, name: ($c.env[0] | sub("^CORE_FILES="; ""))} ]' <<< "${combos}")"
           echo "Selected $(jq length <<< "${include}") jobs:"
           jq -r '.[] | "  \(.name) \(."env-var")"' <<< "${include}"
-          echo "include=${include}" >> "$GITHUB_OUTPUT"
+          echo "include_a=$(jq -c '.[:((length + 1) / 2 | floor)]' <<< "${include}")" >> "$GITHUB_OUTPUT"
+          echo "include_b=$(jq -c '.[((length + 1) / 2 | floor):]' <<< "${include}")" >> "$GITHUB_OUTPUT"
 
-  test-client-combo:
+  test-client-combo-a:
     runs-on: ubuntu-latest
     needs: [lint, select]
-    if: needs.select.outputs.include != '[]'
+    if: needs.select.outputs.include_a != '[]'
     strategy:
       matrix:
-        include: ${{ fromJSON(needs.select.outputs.include) }}
+        include: ${{ fromJSON(needs.select.outputs.include_a) }}
     name: ${{ matrix.name }} ${{ matrix.env-var }}
-    steps:
+    steps: &combo-steps
       - name: Checkout
         uses: actions/checkout@v7
       - name: Remove podman
@@ -203,3 +234,13 @@ jobs:
           test_cl: ${{ matrix.test_cl }}
           test_el: ${{ matrix.test_el }}
           test_vc: ${{ matrix.test_vc }}
+
+  test-client-combo-b:
+    runs-on: ubuntu-latest
+    needs: [lint, select]
+    if: needs.select.outputs.include_b != '[]'
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.include_b) }}
+    name: ${{ matrix.name }} ${{ matrix.env-var }}
+    steps: *combo-steps

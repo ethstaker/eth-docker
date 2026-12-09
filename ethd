@@ -8,7 +8,6 @@ __sample_service="consensus"
 __target_pg=18
 __current_docker=29
 __current_docker_io=29
-__docker_is_ce=0
 __min_ubuntu=22
 __eol_min_ubuntu=2027-05-31
 __upgrade_ubuntu="Guide to upgrading to 24.04: https://gist.github.com/yorickdowne/94f1e5538007f4c9d3da7b22b0dc28a4 , consider an upgrade to 26.04 after that"
@@ -18,9 +17,6 @@ __upgrade_debian="Guide to upgrading to 12: https://gist.github.com/yorickdowne/
 __stat_mode_param=()
 __docker_exe="docker"
 __old_docker=0
-__oldish_docker=0
-__old_rootless_docker=0
-__old_traefik=0
 __traefik_tag=""
 __docker_sudo=""
 __docker_version=""
@@ -32,30 +28,27 @@ __compose_version=""
 __compose_major=""
 __compose_minor=""
 __old_compose=0
-__compose_upgraded=0
 __distro=""
 __os_major_version=""
 __os_minor_version=""
 __eol_os=0
 __non_interactive=0
-__debug=0
-__found=0
+__debug=0  # Set by update from --debug or --trace, read by __migrate_env
 __env_file=.env
 __during_config=0
 __during_update=0
 __during_postgres=0
 __during_env_migrate=0
 __during_pg_migrate=0
-__env_migrated=0
+__env_migrated=0  # Set by __migrate_env, read by update
 __pg_migrated=0
-__keep_targets=1
-__target_ver=1
-__source_ver=1
-__minty_fresh=0
-__network_change=0
+__keep_targets=1  # Set by update from --refresh-targets, read by __migrate_env
+__source_ver=1  # .env version before migration. Set by __migrate_env, read by update, __migrate_alloy_obol and __migrate_compose_files
+__minty_fresh=0  # 1 when config created a new .env. Set by config, read by its __query_* steps
+__network_change=0  # Set by __query_network, read by the __query_* steps of config that follow it
 __handler_ran=0
 __lock_file=""
-__deployment=""
+__deployment=""  # Set by __query_deployment, read by config and its __query_* steps
 __write_vars=()
 __command=""
 __params=""
@@ -68,14 +61,14 @@ __new_owner=""
 __owner=""
 __owner_group=""
 __group_can_write=0
-__value=""  # This is a global to hand a result back from __get_value_from_env
-__free_space=0
+__free_space=0  # Free space for Docker volumes. Set by __get_docker_free_space, read by its callers
 __docker_dir="/var/lib/docker"
-__keys_args=""
-__builder_args=()
+__keys_args=""  # Set by __prep-keyimport, read by keys
+__builder_args=()  # This and __keys_tty are set by __prep-builder-args, read by keys
 __keys_tty=""
 __no_warnings=0  # 1 skips the warnings after the command, for machine-readable output
 __final_msg=""
+__warning_msg=""  # Warnings shown after any command. Appended by checks, printed at the end of the main body
 __compose_project=""  # Compose project name, set by __get_compose_project_name
 __compose_project_exact=0  # 1 once read back from Compose itself
 __volumes=()  # This is a global to hand a result back from __project_volumes
@@ -145,8 +138,7 @@ __get_compose_project_name() {
 
   name="${COMPOSE_PROJECT_NAME:-}"
   if [[ -z "${name}" && -f "${__env_file}" ]]; then
-    __get_value_from_env "COMPOSE_PROJECT_NAME" "${__env_file}" "__value"
-    name="${__value}"
+    __get_value_from_env "COMPOSE_PROJECT_NAME" "${__env_file}" "name"
   fi
   if [[ -z "${name}" ]]; then
     name="$(basename "$(realpath .)")"
@@ -326,6 +318,7 @@ __handle_docker() {
   local message
   local use_podman=0
   local use_docker=0
+  local value
 
   if [[ "${__distro}" =~ (debian|ubuntu) ]]; then
     set +e
@@ -345,8 +338,8 @@ __handle_docker() {
       echo "Both Docker and Podman are installed"
       echo "Guessing at user preference by \"DOCKER_SOCK\" in \".env\" and status of service podman.socket"
       var=DOCKER_SOCK
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" =~ podman.sock ]] || systemctl --user status podman.socket >/dev/null 2>&1 || systemctl status podman.socket >/dev/null 2>&1; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" =~ podman.sock ]] || systemctl --user status podman.socket >/dev/null 2>&1 || systemctl status podman.socket >/dev/null 2>&1; then
         echo "Preferring Podman"
         echo
         use_docker=0
@@ -410,23 +403,20 @@ __handle_docker() {
         LOG_TAG="'{{.ImageName}}|{{.Name}}|{{.ID}}'"
       fi
       var=LOG_DRIVER
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" =~ ^(json-file|journald)$ ]]; then  # Leave user overrides alone
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" =~ ^(json-file|journald)$ ]]; then  # Leave user overrides alone
         __update_value_in_env "${var}" "${!var}" "${__env_file}"
       fi
       var=LOG_TAG
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "'{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}'" || \
-            "${__value}" = "'{{.ImageName}}|{{.Name}}|{{.ID}}'" ]]; then  # Leave user overrides alone
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "'{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}'" || \
+            "${value}" = "'{{.ImageName}}|{{.Name}}|{{.ID}}'" ]]; then  # Leave user overrides alone
         __update_value_in_env "${var}" "${!var}" "${__env_file}"
       fi
     fi
   fi
 
-  __docker_version=$(${__docker_exe} --version | awk '{ gsub(/,/, "", $3); print $3 }')
-  __docker_major_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[1]; }')
-  __docker_minor_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[2]; }')
-  __docker_patch_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[3]; }')
+  __get_docker_version
 
   if [[ "${use_docker}" -eq 1 && "${__docker_major_version}" -lt 23 ]]; then
   # Debian 12 has docker.io 20.10. From Debian 13, it's >= 26
@@ -435,17 +425,6 @@ __handle_docker() {
     __old_docker=1
   else
     __old_docker=0
-  fi
-
-# Warn user if their Docker-CE on Debian/Ubuntu is old. Maybe they're not updating.
-  if [[ "${__distro}" =~ (debian|ubuntu) && "${__docker_exe}" = "docker" && "${__docker_major_version}" -lt "${__current_docker}" ]] \
-        && dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q "ok installed"; then
-    __oldish_docker=1
-    __docker_is_ce=1
-# Also warn user if on Ubuntu and docker.io is old. Debian does not change package major versions unless OS major version updates
-  elif [[ "${__distro}" = "ubuntu" && "${__docker_exe}" = "docker" && "${__docker_major_version}" -lt "${__current_docker_io}" ]] \
-         && dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q "ok installed"; then
-    __oldish_docker=1
   fi
 
   if ! ${__docker_sudo} ${__docker_exe} images >/dev/null 2>&1; then
@@ -467,8 +446,8 @@ __handle_docker() {
       DOCKER_ROOT=$(__dodocker system info --format '{{.DockerRootDir}}')
     fi
     var=DOCKER_ROOT
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ "${DOCKER_ROOT}" != "${__value}" ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "value"
+    if [[ "${DOCKER_ROOT}" != "${value}" ]]; then
       __update_value_in_env "${var}" "${!var}" "${__env_file}"
     fi
 
@@ -480,8 +459,8 @@ __handle_docker() {
       DOCKER_ROOT_MOUNTPOINT=$(df --output=target "${DOCKER_ROOT}" | tail -1)
     fi
     var=DOCKER_ROOT_MOUNTPOINT
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ "${DOCKER_ROOT_MOUNTPOINT}" != "${__value}" ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "value"
+    if [[ "${DOCKER_ROOT_MOUNTPOINT}" != "${value}" ]]; then
       __update_value_in_env "${var}" "${!var}" "${__env_file}"
     fi
 
@@ -497,26 +476,28 @@ __handle_docker() {
         DOCKER_SOCK=/run/user/$(id -u)/docker.sock
         if [[ "${__docker_major_version}" -lt 29 \
               || ( "${__docker_major_version}" -eq 29 && "${__docker_minor_version}" -lt 5 ) ]]; then
-          __old_rootless_docker=1
+          __warning_msg+="\nYou are using Docker version ${__docker_version} in rootless mode."
+          __warning_msg+="\nRootless support has been greatly improved since version \"29.5.0\"."
+          __warning_msg+="\nConsider upgrading Docker, and reinstalling the rootless support after the upgrade.\n"
         fi
       else
         DOCKER_SOCK=/var/run/docker.sock
       fi
     fi
     var=DOCKER_SOCK
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ "${DOCKER_SOCK}" != "${__value}" ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "value"
+    if [[ "${DOCKER_SOCK}" != "${value}" ]]; then
       __update_value_in_env "${var}" "${!var}" "${__env_file}"
     fi
 
     var=NODE_EXPORTER_IGNORE_MOUNT_REGEX
-    __get_value_from_env "${var}" "${__env_file}" "__value"
+    __get_value_from_env "${var}" "${__env_file}" "value"
 # Match either of the patterns Eth Docker uses. Leave alone if there are user changes to the var
 # Match literal `'^/(dev|proc|sys|run|some/path/.+)($|/)'` or `'^/(dev|proc|sys|run|var/snap/.+|some/path/.+)($|/)'
     regex="^'\^\/\(dev\|proc\|sys\|run\|(var\/snap\/\.\+\|)?[a-zA-Z/]+\/\.\+\)\(\\$\|\/\)'$"
-    if [[ "${__value}" =~ ${regex} ]]; then
+    if [[ "${value}" =~ ${regex} ]]; then
       NODE_EXPORTER_IGNORE_MOUNT_REGEX="'^/(dev|proc|sys|run|var/snap/.+|${DOCKER_ROOT#/}/.+)($|/)'"
-      if [[ "${NODE_EXPORTER_IGNORE_MOUNT_REGEX}" != "${__value}" ]]; then
+      if [[ "${NODE_EXPORTER_IGNORE_MOUNT_REGEX}" != "${value}" ]]; then
         __update_value_in_env "${var}" "${!var}" "${__env_file}"
       fi
     fi
@@ -528,6 +509,7 @@ __handle_docker() {
 __adjust_umask_for_group() {
   local current_umask
   local new_umask
+  local s u g o
 
   current_umask=$(umask)
 
@@ -583,7 +565,6 @@ __mode_after_umask() {
 # __owner and __owner_group are set at script entry and have the user:group owners of the directory
 __handle_ownership() {
   local g
-  local can_sudo=0
   local is_in_group=0
   local perms
   local group_w
@@ -654,6 +635,71 @@ this directory, nor run \"sudo\"."
     echo "Please run ${__me} as ${__owner}, ${action_msg}or make $(id -nu) part of the ${sudo_group} group."
     echo "Aborting."
     exit 1
+  fi
+}
+
+
+# Called by __handle_docker, and again by __upgrade_docker after it upgraded Docker-CE
+__get_docker_version() {
+  __docker_version=$(${__docker_exe} --version | awk '{ gsub(/,/, "", $3); print $3 }')
+  __docker_major_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[1]; }')
+  __docker_minor_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[2]; }')
+  __docker_patch_version=$(echo "${__docker_version}" | awk '{ split($1, version, "."); print version[3]; }')
+}
+
+
+# An OS upgrade disables third-party repos, such as Docker's. This reads apt's configured sources,
+# without network access or sudo.
+__docker_repo_enabled() {
+  # Not grep -q: it exits on the first match, apt-get then fails writing to the closed pipe, and pipefail sees that
+  # shellcheck disable=SC2016  # $(SITE) is an apt format field, not a shell expansion
+  apt-get indextargets --no-release-info --format '$(SITE)' 2>/dev/null | grep '^https://download.docker.com/' >/dev/null
+}
+
+
+# Warn user if their Docker on Debian/Ubuntu is old, or Docker's apt repo is disabled. Maybe they're not updating.
+# Runs after the command, so that it sees a Docker-CE that "update" upgraded
+__check_docker_current() {
+  local current_docker_release
+  local docker_repo_enabled=1
+
+  if [[ ! "${__distro}" =~ (debian|ubuntu) || "${__docker_exe}" != "docker" ]]; then
+    return 0
+  fi
+
+  if dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q "ok installed"; then
+    if ! __docker_repo_enabled; then
+      docker_repo_enabled=0
+    fi
+    if [[ "${__docker_major_version}" -lt "${__current_docker}" ]]; then
+      __warning_msg+="\nYou are using Docker-CE version ${__docker_version}, which is not current."
+      current_docker_release=$(curl -m5 -s -H "User-Agent: eth-docker" "https://api.github.com/repos/moby/moby/releases/latest" 2>/dev/null | jq -r '.name // empty' 2>/dev/null) || true
+      if [[ -n "${current_docker_release}" && "${current_docker_release}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        __warning_msg+="\nThe current Docker-CE release is ${current_docker_release}"
+      fi
+      if [[ "${docker_repo_enabled}" -eq 1 ]]; then
+        __warning_msg+="\nTry a \"sudo apt update && sudo apt dist-upgrade\"."
+        __warning_msg+="\nSee https://docs.docker.com/engine/install/ for instructions.\n"
+      fi
+    fi
+    if [[ "${docker_repo_enabled}" -eq 0 ]]; then
+      __warning_msg+="\nDocker's apt repo is not enabled, which means Docker-CE does not receive updates."
+      __warning_msg+="\nAn OS upgrade likely disabled it. Check \"/etc/apt/sources.list.d\" for your Docker repo."
+      __warning_msg+="\nA \".sources\" file may have \"Enabled: no\", or a \".list\" file may have its lines commented out."
+      __warning_msg+="\nRe-enable it, or recreate it, and then run \"sudo apt update && sudo apt dist-upgrade\"."
+      __warning_msg+="\nSee https://docs.docker.com/engine/install/ for instructions.\n"
+    fi
+# Also warn user if on Ubuntu and docker.io is old. Debian does not change package major versions unless OS major version updates
+  elif [[ "${__distro}" = "ubuntu" && "${__docker_major_version}" -lt "${__current_docker_io}" ]] \
+      && dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q "ok installed"; then
+    __warning_msg+="\nYou are using docker.io version ${__docker_version}, which is not current."
+    __warning_msg+="\nTry a \"sudo apt update && sudo apt dist-upgrade\". If that does not bring in an updated docker.io,"
+    __warning_msg+="\nyour Ubuntu repo files may be pointing to an outdated mirror, or DNS resolution might be failing."
+    if [[ "${__os_major_version}" -gt 22 ]]; then
+      __warning_msg+="\nCheck \"/etc/apt/sources.list.d\" for your \"ubuntu.sources\" and adjust if required.\n"
+    else
+      __warning_msg+="\nCheck \"/etc/apt/sources.list\" and adjust if required.\n"
+    fi
   fi
 }
 
@@ -750,6 +796,10 @@ __upgrade_docker() {
           echo "${__project_name} cannot update Docker-CE on ${__distro} ${__os_major_version}."
           return
         fi
+        if ! __docker_repo_enabled; then  # apt would find nothing to upgrade. __check_docker_current explains
+          echo "Docker's apt repo is not enabled, so ${__project_name} cannot update Docker-CE. See below."
+          return
+        fi
         echo "It is recommended that you update Docker-CE"
         if [[ "${__non_interactive}" -eq 0 && "${__cannot_sudo}" -eq 0 ]]; then
           while true; do
@@ -758,6 +808,7 @@ __upgrade_docker() {
               [Nn]*) echo "Please be sure to update Docker CE yourself!"; return;;
               *)
                 ${__auto_sudo} apt-get update && ${__auto_sudo} apt-get install --only-upgrade docker-ce containerd.io
+                __get_docker_version
                 break
                 ;;
             esac
@@ -793,7 +844,6 @@ __upgrade_compose() {
     ${__auto_sudo} apt-get install -y docker-compose-v2 docker-buildx
     echo "Installed docker-compose-v2"
     __old_compose=0
-    __compose_upgraded=1
     if dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q "ok installed"; then
       ${__auto_sudo} apt-mark manual docker.io
     elif dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q "ok installed"; then
@@ -824,7 +874,6 @@ EOF
     ${__auto_sudo} apt-get install -y docker-compose-plugin docker-buildx-plugin
     echo "Installed docker-compose-plugin"
     __old_compose=0
-    __compose_upgraded=1
     if dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q "ok installed"; then
         ${__auto_sudo} apt-mark manual docker.io
     elif dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q "ok installed"; then
@@ -834,7 +883,12 @@ EOF
     echo "Removed docker-compose"
   else
     echo "${__project_name} does not know how to update Docker Compose on ${__distro}"
+    return
   fi
+  __warning_msg+="\nYou updated Docker Compose to V2."
+  __warning_msg+="\nThe \"docker-compose\" command is gone and replaced with \"docker compose\".\n"
+  __warning_msg+="\nOptionally, you can switch to docker-ce."
+  __warning_msg+="\nPlease see https://ethdocker.com/Usage/Prerequisites#switching-from-dockerio-to-docker-ce for instructions.\n"
 }
 
 
@@ -877,6 +931,13 @@ __check_compose_version() {
      __old_compose=1
    elif [[ "${__compose_major}" -eq 2 && "${__compose_minor}" -lt 18 ]]; then
      __old_compose=1
+     __warning_msg+="\nYou are using Docker Compose ${__compose_version}, which has been shown to cause issues with new features"
+     __warning_msg+="\n${__project_name} requires Compose v2.18 or later\n"
+     __warning_msg+="\nIt is recommended that you update Compose."
+     if [[ "${__distro}" =~ (debian|ubuntu) ]]; then
+       __warning_msg+="\nPlease do so by running: \"sudo apt update && sudo apt dist-upgrade\""
+     fi
+     __warning_msg+="\n"
    fi
   elif ${__docker_sudo} docker-compose --version >/dev/null 2>&1; then
     __old_compose=1
@@ -939,10 +1000,12 @@ __check_compose_version() {
 
 
 __check_traefik_version() {
+  local var
   local traefik_major
   local traefik_minor
   local traefik_patch
   local version
+  local old_traefik=0
 
   if [[ ! "${COMPOSE_FILE}" =~ (traefik-cf\.yml|traefik-aws\.yml) ]]; then
     return 0
@@ -961,7 +1024,7 @@ __check_traefik_version() {
   traefik_minor=${traefik_minor%%.*}
 
   if [[ "${traefik_major}" -lt 3 || ( "${traefik_major}" -eq 3 && "${traefik_minor}" -le 5 ) ]]; then
-    __old_traefik=1
+    old_traefik=1
   fi
 
 # In the unlikely case a user pinned v3.6.0
@@ -969,15 +1032,20 @@ __check_traefik_version() {
     if [[ "${version}" = *.*.* ]]; then
       traefik_patch=${version##*.}
       if [[ "${traefik_patch}" -eq 0 ]]; then
-        __old_traefik=1
+        old_traefik=1
       fi
     fi
+  fi
+
+  if [[ "${old_traefik}" -eq 1 ]]; then
+    __warning_msg+="\nYou are using the Traefik tag \"${__traefik_tag}\"."
+    __warning_msg+="\nThis version of Traefik does not support current Docker releases."
+    __warning_msg+="\nYou can run \"${__me} update --refresh-targets\" or manually change \"TRAEFIK_TAG\" in \"${__env_file}\".\n"
   fi
 }
 
 
 __prep_conffiles() {
-  local env
   local file
   local dir
   local mode
@@ -990,6 +1058,7 @@ __prep_conffiles() {
     [./ssv-config/dkg-config.yaml]="./ssv-config/dkg-config.yaml.sample"
     [./commit-boost/cb-config.toml]="./commit-boost/cb-config.toml.sample"
     [./tempo/tempo.yaml]="./tempo/tempo.yaml.sample"
+    [./erpc/erpc.ts]="./erpc/erpc.ts.sample"
     [./.motd]="./.motd.sample"
   )
   local -A chmod_dirs=(
@@ -1000,6 +1069,7 @@ __prep_conffiles() {
     [./.eth/dkg_output]="*"
     [./commit-boost]="cb-config.toml"
     [./tempo]="*.yaml"
+    [./erpc]="*.ts"
     [./loki]="*.yml"
     [./siren]="*.sh"
   )
@@ -1312,6 +1382,8 @@ __install_docker() {
     ${__auto_sudo} install -m 0755 -d /etc/apt/keyrings
     ${__auto_sudo} curl -fsSL https://download.docker.com/linux/${repo}/gpg -o /etc/apt/keyrings/docker.asc
     ${__auto_sudo} chmod a+r /etc/apt/keyrings/docker.asc
+    # A leftover one-line docker.list with a different Signed-By would make apt refuse both
+    ${__auto_sudo} rm -f /etc/apt/sources.list.d/docker.list
     # shellcheck source=/dev/null
     ${__auto_sudo} tee /etc/apt/sources.list.d/docker.sources <<EOF
 Types: deb
@@ -1506,6 +1578,7 @@ __display_docker_volumes() {
 
 space() {
   local var
+  local ancient_dir
 
   __get_docker_free_space
   echo
@@ -1519,13 +1592,13 @@ space() {
   __display_docker_volumes
 
   var=ANCIENT_DIR
-  __get_value_from_env "${var}" "${__env_file}" "ANCIENT_DIR"
-  if [[ -n "${ANCIENT_DIR}" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "ancient_dir"
+  if [[ -n "${ancient_dir}" ]]; then
     echo
     if [[ "${__cannot_sudo}" -eq 0 ]]; then
-      ${__auto_sudo} du -sh "${ANCIENT_DIR}"
+      ${__auto_sudo} du -sh "${ancient_dir}"
     else
-      echo "Your user cannot sudo. ${__project_name} cannot show the size of ${ANCIENT_DIR}."
+      echo "Your user cannot sudo. ${__project_name} cannot show the size of ${ancient_dir}."
     fi
   fi
 }
@@ -1534,42 +1607,54 @@ space() {
 # Call with a Beacon API path and the names of two variables to receive the response body and
 # the route that worked, the latter empty on failure. Returns non-zero when the call failed.
 __cl_api_query() {
-  local path="$1"
-  local out_body="$2"
-  local out_via="$3"
-  local url="http://localhost:${__cl_rest_port}${path}"
-  local body=""
-  local via=""
-  local errexit=0
-  local exitstatus
-  local network_name
-  local cl_host
+  local _path="$1"
+  local _out_body="$2"
+  local _out_via="$3"
+  local _url="http://localhost:${__cl_rest_port}${_path}"
+  local _body=""
+  local _via=""
+  local _errexit=0
+  local _exitstatus
+  local _network_name
+  local _cl_host
+  local _out_name
+
+  # Locals are "_name" because "printf -v" assigns by name - see CONTRIBUTING.md
+  for _out_name in "${_out_body}" "${_out_via}"; do
+    case "${_out_name}" in
+      _path|_out_body|_out_via|_url|_body|_via|_errexit|_exitstatus|_network_name|_cl_host|_out_name)
+        echo "__cl_api_query was called with a conflicting output variable: ${_out_name}"
+        echo "This is a bug."
+        exit 70
+        ;;
+    esac
+  done
 
   # Not every client image ships both wget and curl, so try either one
-  [[ "$-" =~ e ]] && errexit=1
+  [[ "$-" =~ e ]] && _errexit=1
   set +e
-  via="docker compose exec ${__cl_service}"
-  body=$(__docompose exec -T "${__cl_service}" sh -c \
-    "wget -qO- '${url}' 2>/dev/null || curl -sf '${url}'" 2>/dev/null)
-  exitstatus=$?
-  if [[ "${exitstatus}" -ne 0 ]]; then
+  _via="docker compose exec ${__cl_service}"
+  _body=$(__docompose exec -T "${__cl_service}" sh -c \
+    "wget -qO- '${_url}' 2>/dev/null || curl -sf '${_url}'" 2>/dev/null)
+  _exitstatus=$?
+  if [[ "${_exitstatus}" -ne 0 ]]; then
     # Some images, such as Lodestar's, ship neither. Fall back to a throwaway
     # container with curl, on the stack's own network, reaching the client by
     # its CL_ALIAS/EL_ALIAS network alias instead of localhost.
     __ensure_vc_utils_image
-    network_name=$(__compose_network_name)
-    cl_host="${__cl_alias}"
-    [[ "${__cl_service}" = "execution" ]] && cl_host="${__el_alias}"
-    via="throwaway container on ${network_name}, reaching ${cl_host}"
-    body=$(__dodocker run --rm --network "${network_name}" \
-      vc-utils:local curl -sf -m 10 "http://${cl_host}:${__cl_rest_port}${path}" 2>/dev/null)
-    exitstatus=$?
+    _network_name=$(__compose_network_name)
+    _cl_host="${__cl_alias}"
+    [[ "${__cl_service}" = "execution" ]] && _cl_host="${__el_alias}"
+    _via="throwaway container on ${_network_name}, reaching ${_cl_host}"
+    _body=$(__dodocker run --rm --network "${_network_name}" \
+      vc-utils:local curl -sf -m 10 "http://${_cl_host}:${__cl_rest_port}${_path}" 2>/dev/null)
+    _exitstatus=$?
   fi
-  [[ "${exitstatus}" -ne 0 ]] && via=""
-  printf -v "${out_body}" '%s' "${body}"
-  printf -v "${out_via}" '%s' "${via}"
-  [[ "${errexit}" -eq 1 ]] && set -e
-  return "${exitstatus}"
+  [[ "${_exitstatus}" -ne 0 ]] && _via=""
+  printf -v "${_out_body}" '%s' "${_body}"
+  printf -v "${_out_via}" '%s' "${_via}"
+  [[ "${_errexit}" -eq 1 ]] && set -e
+  return "${_exitstatus}"
 }
 
 
@@ -1921,33 +2006,43 @@ __host_has_v6() {
 # for either one it cannot learn. Linux answers both from "ip route get"; macOS has no "ip", and
 # its "route -n get" names the interface rather than the address, so that takes a second call.
 __host_route_v4() {
-  local out_src="$1"
-  local out_gateway="$2"
-  # Underscored, because "printf -v" assigns by name: a local here that shares a name with the
-  # caller's output variable would be the one written to, and the caller would get nothing back
-  local __route=""
-  local __src=""
-  local __gateway=""
-  local __interface
+  local _out_src="$1"
+  local _out_gateway="$2"
+  local _route_info=""
+  local _src_addr=""
+  local _gateway_addr=""
+  local _interface_name
+  local _out_name
+
+  # Locals are "_name" because "printf -v" assigns by name - see CONTRIBUTING.md
+  for _out_name in "${_out_src}" "${_out_gateway}"; do
+    case "${_out_name}" in
+      _out_src|_out_gateway|_route_info|_src_addr|_gateway_addr|_interface_name|_out_name)
+        echo "__host_route_v4 was called with a conflicting output variable: ${_out_name}"
+        echo "This is a bug."
+        exit 70
+        ;;
+    esac
+  done
 
   if [[ "$OSTYPE" = "darwin"* ]]; then
     if type -P route >/dev/null 2>&1; then
-      __route=$(route -n get 1.1.1.1 2>/dev/null) || __route=""
+      _route_info=$(route -n get 1.1.1.1 2>/dev/null) || _route_info=""
     fi
-    __gateway=$(sed -n 's/^[[:space:]]*gateway:[[:space:]]*\([^ ]*\).*/\1/p' <<< "${__route}")
-    __interface=$(sed -n 's/^[[:space:]]*interface:[[:space:]]*\([^ ]*\).*/\1/p' <<< "${__route}")
-    if [[ -n "${__interface}" ]] && type -P ipconfig >/dev/null 2>&1; then
-      __src=$(ipconfig getifaddr "${__interface}" 2>/dev/null) || __src=""
+    _gateway_addr=$(sed -n 's/^[[:space:]]*gateway:[[:space:]]*\([^ ]*\).*/\1/p' <<< "${_route_info}")
+    _interface_name=$(sed -n 's/^[[:space:]]*interface:[[:space:]]*\([^ ]*\).*/\1/p' <<< "${_route_info}")
+    if [[ -n "${_interface_name}" ]] && type -P ipconfig >/dev/null 2>&1; then
+      _src_addr=$(ipconfig getifaddr "${_interface_name}" 2>/dev/null) || _src_addr=""
     fi
   else
     if type -P ip >/dev/null 2>&1; then
-      __route=$(ip -4 route get 1.1.1.1 2>/dev/null) || __route=""
+      _route_info=$(ip -4 route get 1.1.1.1 2>/dev/null) || _route_info=""
     fi
-    __src=$(sed -n 's/.*src \([^ ]*\).*/\1/p' <<< "${__route}")
-    __gateway=$(sed -n 's/.*via \([^ ]*\).*/\1/p' <<< "${__route}")
+    _src_addr=$(sed -n 's/.*src \([^ ]*\).*/\1/p' <<< "${_route_info}")
+    _gateway_addr=$(sed -n 's/.*via \([^ ]*\).*/\1/p' <<< "${_route_info}")
   fi
-  printf -v "${out_src}" '%s' "${__src}"
-  printf -v "${out_gateway}" '%s' "${__gateway}"
+  printf -v "${_out_src}" '%s' "${_src_addr}"
+  printf -v "${_out_gateway}" '%s' "${_gateway_addr}"
 }
 
 
@@ -2069,7 +2164,7 @@ port-check() {
   # Beacon API from there. Every other consensus client has its own service.
   case "${COMPOSE_FILE}" in
     *caplin.yml*) __cl_service="execution"; cl_client="Caplin";;
-    *grandine-plugin.yml*|*grandine-plugin-allin1.yml*) __cl_service="execution"; cl_client="Grandine";;
+    *grandine-plugin.yml*|*grandine-plugin-cl-only.yml*|*grandine-plugin-allin1.yml*) __cl_service="execution"; cl_client="Grandine";;
     *lighthouse.yml*|*lighthouse-cl-only.yml*) __cl_service="consensus"; cl_client="Lighthouse";;
     *teku.yml*|*teku-cl-only.yml*|*teku-allin1.yml*) __cl_service="consensus"; cl_client="Teku";;
     *nimbus-unified.yml*) __cl_service="consensus"; cl_client="Nimbus Unified";;
@@ -2440,12 +2535,16 @@ __display_docker_space() {
 
 
 # Warn user if space is low, so they can prune
-# This runs after any ethd command: It is safe to assign to uppercase vars
+# This runs after any ethd command
 __check_disk_space() {
   local low=0
-  min_free=314572800
-  min_gib=300
-  safe_prune=250
+  local var
+  local min_free=314572800
+  local min_gib=300
+  local safe_prune=250
+  local autoprune_nm
+  local network
+  local el_node_type
 
   __get_docker_free_space
 
@@ -2459,15 +2558,14 @@ __check_disk_space() {
     return 0
   fi
 
-  __value="${COMPOSE_FILE}"
   var="AUTOPRUNE_NM"
-  __get_value_from_env "${var}" "${__env_file}" "${var}"
+  __get_value_from_env "${var}" "${__env_file}" "autoprune_nm"
   var="NETWORK"
-  __get_value_from_env "${var}" "${__env_file}" "${var}"
+  __get_value_from_env "${var}" "${__env_file}" "network"
   var="EL_NODE_TYPE"
-  __get_value_from_env "${var}" "${__env_file}" "${var}"
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
 
-  if [[ "${NETWORK}" =~ ^(mainnet|gnosis)$ ]]; then
+  if [[ "${network}" =~ ^(mainnet|gnosis)$ ]]; then
     min_free=314572800
     min_gib=300
     safe_prune=250
@@ -2477,12 +2575,11 @@ __check_disk_space() {
     safe_prune=25
   fi
 
-  if [[ "${__value}" =~ nethermind\.yml && "${__free_space}" -lt "${min_free}" ]]; then
+  if [[ "${COMPOSE_FILE}" =~ nethermind\.yml && "${__free_space}" -lt "${min_free}" ]]; then
     low=1
     echo
     echo "You are running Nethermind and have less than ${min_gib} GiB of free disk space."
-# shellcheck disable=SC2154
-    if [[ "${AUTOPRUNE_NM}" = true ]]; then
+    if [[ "${autoprune_nm}" = true ]]; then
       echo "It should currently be auto-pruning, check logs with \"${__me} logs -f --tail 500 execution | grep \
 Full\". Free space:"
     else
@@ -2490,14 +2587,14 @@ Full\". Free space:"
     fi
     echo
     __display_docker_space
-  elif [[ "${__value}" =~ geth\.yml && "${__free_space}" -lt 104857600 ]]; then
+  elif [[ "${COMPOSE_FILE}" =~ geth\.yml && "${__free_space}" -lt 104857600 ]]; then
     low=1
     echo
     echo "You are running Geth and have less than 100 GiB of free disk space."
     echo "You may resync from scratch to use PBSS and slow on-disk DB growth, with \"${__me} resync-execution\"."
     echo
     __display_docker_space
-  elif [[ "${__value}" =~ besu\.yml && "${__free_space}" -lt 52428800 ]]; then
+  elif [[ "${COMPOSE_FILE}" =~ besu\.yml && "${__free_space}" -lt 52428800 ]]; then
     low=1
     echo
     echo "You are running Besu and have less than 50 GiB of free disk space."
@@ -2513,9 +2610,8 @@ Full\". Free space:"
     __display_docker_space
   fi
 
-  if [[ "${low}" -eq 1 && "${NETWORK}" = "mainnet" ]]; then
-#shellcheck disable=SC2154
-    if [[ "${EL_NODE_TYPE}" =~ expiry ]]; then
+  if [[ "${low}" -eq 1 && "${network}" = "mainnet" ]]; then
+    if [[ "${el_node_type}" =~ expiry ]]; then
       echo "You are already configured to expire execution layer history."
     else
       echo "You are not configured to expire execution layer history. You can free space with \"${__me} prune-history\"."
@@ -2526,14 +2622,16 @@ Full\". Free space:"
 
 
 # Check whether there's a source-built client and if so, force it with --no-cache
-# This is called after writing to .env; it is safe to assign to uppercase variables
+# This is called after writing to .env
 __source_build() {
+  local var
+  local value
+
   case "${COMPOSE_FILE}" in
     *deposit-cli.yml*)
       var="DEPCLI_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-# shellcheck disable=SC2154
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
         __docompose --profile tools build --pull --no-cache deposit-cli-new
       fi
       ;;
@@ -2541,9 +2639,8 @@ __source_build() {
   case "${COMPOSE_FILE}" in
     *web3signer.yml*)
       var="W3S_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-# shellcheck disable=SC2154
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
         __docompose build --pull --no-cache web3signer
       fi
       ;;
@@ -2551,8 +2648,8 @@ __source_build() {
   case "${COMPOSE_FILE}" in
     *mev-boost.yml*)
       var="MEV_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache mev-boost
       fi
       ;;
@@ -2560,50 +2657,57 @@ __source_build() {
   case "${COMPOSE_FILE}" in
     *reth.yml*)
       var="RETH_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *geth.yml*)
       var="GETH_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *besu.yml*)
       var="BESU_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *nethermind.yml*)
       var="NM_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *erigon.yml*)
       var="ERIGON_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *nimbus-el.yml*)
       var="NIMEL_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
     *ethrex.yml*)
       var="ETHREX_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
+          __docompose build --pull --no-cache execution
+      fi
+      ;;
+    *xone.yml*)
+      var="XONE_DOCKERFILE"
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache execution
       fi
       ;;
@@ -2611,59 +2715,74 @@ __source_build() {
   case "${COMPOSE_FILE}" in
     *lighthouse.yml*|*lighthouse-cl-only.yml*)
       var="LH_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *teku.yml*|*teku-allin1.yml*|*teku-cl-only.yml*)
       var="TEKU_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *lodestar.yml*|*lodestar-cl-only.yml*)
       var="LS_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *nimbus.yml*|*nimbus-allin1.yml*|*nimbus-cl-only.yml*)
       var="NIM_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *nimbus-unified.yml*)
       var="NIMUNIFIED_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile-unified.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile-unified.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *prysm.yml*|*prysm-cl-only.yml*)
       var="PRYSM_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
     *grandine.yml*| *grandine-allin1.yml*|*grandine-cl-only.yml*)
       var="GRANDINE_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
+          __docompose build --pull --no-cache consensus
+      fi
+      ;;
+    *ethlambda-cl-only.yml*)
+      var="ETHLAMBDA_DOCKERFILE"
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
           __docompose build --pull --no-cache consensus
       fi
       ;;
   esac
   case "${COMPOSE_FILE}" in
+    *grandine-vc-only.yml*|*grandine-plugin.yml*)
+      # grandine-cl-only.yml shares the grandine:local image and already rebuilt it above
+      var="GRANDINE_DOCKERFILE"
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" && ! "${COMPOSE_FILE}" =~ grandine-cl-only\.yml ]]; then
+        __docompose build --pull --no-cache validator
+      fi
+      ;;
     *vero-vc-only.yml*)
       var="VERO_DOCKERFILE"
-      __get_value_from_env "${var}" "${__env_file}" "__value"
-      if [[ "${__value}" = "Dockerfile.source" ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" ]]; then
         __docompose build --pull --no-cache validator
       fi
       ;;
@@ -2673,13 +2792,15 @@ __source_build() {
 
 # Remove after Glamsterdam
 __migrate_alloy_obol() {
+  local var
   local prom_token
+  local value
 
   __get_compose_file
   if [[ "${__source_ver}" -lt 55 && "${COMPOSE_FILE}" =~ lido-obol-alloy.yml ]]; then
     var="OBOL_PROM_REMOTE_WRITE_TOKEN"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ -z "${__value}" && -f ./prometheus/custom-prom.yml ]] && grep -q 'credentials:' ./prometheus/custom-prom.yml >/dev/null; then
+    __get_value_from_env "${var}" "${__env_file}" "value"
+    if [[ -z "${value}" && -f ./prometheus/custom-prom.yml ]] && grep -q 'credentials:' ./prometheus/custom-prom.yml >/dev/null; then
       echo "Migrating Lido Obol Promtail to Lido Obol Alloy"
       prom_token=$(awk -F': *' '/credentials:/ {gsub(/"/,"",$2); print $2; exit}' ./prometheus/custom-prom.yml)
       if [[ -z "${prom_token}" ]]; then
@@ -2695,48 +2816,76 @@ __migrate_alloy_obol() {
 }
 
 
-# When this gets called $var is CORE_FILES or CUSTOM_FILES and $__value is what is set in .env for it
-# This function rebuilds __value, applying any file name changes
+# Call with a list of yml files from .env - CORE_FILES, CUSTOM_FILES, or a pre-54 COMPOSE_FILE - the
+# NETWORK from .env, and the name of a variable to receive that list rebuilt with any file name
+# changes applied
 __migrate_compose_files() {
-  local ymlarray
-  local ymlfile
-  local n
-  local index
+  local _compose_files="$1"
+  local _network="$2"
+  local _out_files="$3"
+  local _migrated=""
+  local _ymlarray
+  local _ymlfile
+  local _n
+  local _index
 
 # Some files have been renamed and others removed altogether
-  local from_yml=("lido-obol-promtail.yml" "prysm-web-shared.yml")
-  local to_yml=("lido-obol-alloy.yml" "")
+  local _from_yml=("lido-obol-promtail.yml" "prysm-web-shared.yml" "grafana-vc-only.yml")
+  local _to_yml=("lido-obol-alloy.yml" "" "grafana-for-vc.yml")
+
+  # Locals are "_name" because "printf -v" assigns by name - see CONTRIBUTING.md
+  case "${_out_files}" in
+    _compose_files|_network|_out_files|_migrated|_ymlarray|_ymlfile|_n|_index|_from_yml|_to_yml)
+      echo "__migrate_compose_files was called with a conflicting output variable: ${_out_files}"
+      echo "This is a bug."
+      exit 70
+      ;;
+  esac
+
+# Remove after Hegotá
+# Adjust RIGHT after each network's Glamsterdam hardfork
+  if [[ "${_network}" = "sepolia" && "${__source_ver}" -lt 77 ]]; then
+    _from_yml+=("mev-boost.yml" "commit-boost-pbs.yml")
+    _to_yml+=("" "")
+  fi
+# Remove after Glamsterdam
+# grandine-plugin.yml is renamed, and the new grandine-plugin.yml replaces it. Convert only once
+  if [[ "${__source_ver}" -lt 79 ]]; then
+    _from_yml+=("grandine-plugin.yml")
+    _to_yml+=("grandine-plugin-cl-only.yml")
+  fi
 
   IFS=":"
   set -o noglob
 # Globbing is off
 # shellcheck disable=SC2206
-  ymlarray=(${__value})  # split+glob with glob disabled, and split using : as delimiter
+  _ymlarray=(${_compose_files})  # split+glob with glob disabled, and split using : as delimiter
   set +o noglob
 # Unset restores default
   unset IFS
 
-  __value=""
-  for n in "${!ymlarray[@]}"; do
-    ymlfile="${ymlarray[n]}"
-    for index in "${!from_yml[@]}"; do
-      if [[ "${from_yml[index]}" = "${ymlfile}" ]]; then
-        ymlfile=${to_yml[index]}
+  for _n in "${!_ymlarray[@]}"; do
+    _ymlfile="${_ymlarray[_n]}"
+    for _index in "${!_from_yml[@]}"; do
+      if [[ "${_from_yml[_index]}" = "${_ymlfile}" ]]; then
+        _ymlfile=${_to_yml[_index]}
         break
       fi
     done
-    if [[ -n "${ymlfile}" ]]; then
-      if [[ -z "${__value}" ]]; then
-        __value="${ymlfile}"
+    if [[ -n "${_ymlfile}" ]]; then
+      if [[ -z "${_migrated}" ]]; then
+        _migrated="${_ymlfile}"
       else
-        __value="${__value}:${ymlfile}"
+        _migrated="${_migrated}:${_ymlfile}"
       fi
     fi
   done
+  printf -v "${_out_files}" '%s' "${_migrated}"
 }
 
 
 __upgrade_postgres() {
+  local var
   local source_vol
   local source_pg
   local source_size
@@ -2745,8 +2894,7 @@ __upgrade_postgres() {
   local yn
 
 # Check for web3signer
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ web3signer\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ web3signer\.yml ]]; then
     return 0
   fi
 
@@ -2920,9 +3068,8 @@ __check_nethermind_flat() {
 
   if __nethermind_is_patricia "${volume_name}"; then
     __final_msg+="\nWARNING: Your Nethermind database is using Patricia layout. This will continue to work for now, but Nethermind is expected to drop support in a future version.\n"
-    __final_msg+="\nYou can switch to Flat layout by either resyncing with \"${__me} resync-execution\","
-    __final_msg+="\nor adding \"FlatDb.ImportFromPruningTrieState=true FlatDb.DropPruningTrieState=true\" to \"EL_EXTRAS\" in \"${__env_file}\" followed by \"${__me} up\"."
-    __final_msg+="\nThe conversion parameters in \"EL_EXTRAS\" can be removed after DB conversion is complete.\n"
+    __final_msg+="\nYou can switch to Flat layout by either migrating with \"${__me} migrate-nethermind\","
+    __final_msg+="\nor resyncing with \"${__me} resync-execution\".\n"
   fi
   if __nethermind_db_exists "${og_volume_name}"; then
     __final_msg+="\nWARNING: You are using a legacy Nethermind Docker volume ${og_volume_name}. ${__project_name} will remove support when Nethermind drops support for Patricia DB layout.\n"
@@ -2934,11 +3081,12 @@ __check_nethermind_flat() {
 # Remove RIGHT after Glamsterdam
 __check_mev_boost() {
   local var
+  local mev_boost
 
   var="MEV_BOOST"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "true" ]]; then
-    __final_msg+="\nUpdate Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost\n"
+  __get_value_from_env "${var}" "${__env_file}" "mev_boost"
+  if [[ "${mev_boost}" = "true" ]]; then
+    __final_msg+="\nUpdate Eth Docker again after mainnet Glamsterdam hard fork, expected earliest January 2027, to remove MEV Boost\n"
   fi
 }
 
@@ -2961,22 +3109,19 @@ __warn_mplex() {
     else
       var=CL_P2P_PORT
     fi
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    p2p_port="${__value}"
+    __get_value_from_env "${var}" "${__env_file}" "p2p_port"
     if [[ "${COMPOSE_FILE}" =~ prysm ]]; then
       var=PRYSM_UDP_PORT
     else
       var=CL_P2P_PORT
     fi
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    p2p_disc_port="${__value}"
+    __get_value_from_env "${var}" "${__env_file}" "p2p_disc_port"
     var=CL_QUIC_PORT
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    quic_port="${__value}"
+    __get_value_from_env "${var}" "${__env_file}" "quic_port"
 
     __final_msg+="\nNOTE: Sometime after Glamsterdam, likely Q1 2027, your Consensus Layer Client will drop use of its P2P TCP port and only use QUIC UDP."
     __final_msg+="\nEnsure that QUIC port ${quic_port} UDP is port-forwarded and allowed by your firewall. Use \"${__me} port-check\" to check incoming QUIC connections."
-    __final_msg+="\nYou won't need MPlex port ${p2p_port} TCP any more, but you still DO need discovery port ${p2p_disc_port} UDP.\n"
+    __final_msg+="\nEventually, you won't need MPlex port ${p2p_port} TCP any more, but you still DO need discovery port ${p2p_disc_port} UDP.\n"
   fi
 }
 
@@ -2985,8 +3130,7 @@ repair-reth() {
   local yn
 
 # Check for Reth
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ reth\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ reth\.yml ]]; then
     echo "You do not appear to be using Reth. Aborting"
     return 0
   fi
@@ -3013,8 +3157,7 @@ migrate-reth() {
   local yn
 
 # Check for Reth
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ reth\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ reth\.yml ]]; then
     echo "You do not appear to be using Reth. Aborting"
     return 0
   fi
@@ -3041,8 +3184,7 @@ migrate-geth() {
   local yn
 
 # Check for Geth
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ geth\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ geth\.yml ]]; then
     echo "You do not appear to be using Geth. Aborting"
     return 0
   fi
@@ -3061,6 +3203,51 @@ migrate-geth() {
   __docompose exec execution touch /var/lib/geth/migrate-v2
   echo "Restarting Geth to initiate migration"
   echo "You can monitor progress with \"./ethd logs -f execution\"."
+  restart execution
+}
+
+
+# Remove when Nethermind drops Patricia support
+migrate-nethermind() {
+  local var
+  local el_node_type
+  local yn
+
+# Check for Nethermind
+  if [[ ! "${COMPOSE_FILE}" =~ nethermind\.yml ]]; then
+    echo "You do not appear to be using Nethermind. Aborting"
+    return 0
+  fi
+
+  var="EL_NODE_TYPE"
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
+  if [[ "${el_node_type}" = "archive" ]]; then
+    echo "Nethermind is an archive node, which cannot be migrated to FlatDB. Aborting"
+    return 0
+  fi
+
+  __get_compose_project_name
+  if ! __nethermind_is_patricia "${__compose_project}_nethermind-el-data" \
+     && ! __nethermind_is_patricia "${__compose_project}_nm-eth1-data"; then
+    echo "Nethermind is not using Patricia layout - it is either on FlatDB already, or it has no database yet. Aborting"
+    return 0
+  fi
+
+  if [[ "${__non_interactive}" -eq 0 ]]; then
+    echo
+    while true; do
+      read -rp "WARNING - About to migrate the Nethermind database to FlatDB. Do you wish to continue? (Y/n) " yn
+      case "${yn}" in
+        [Nn]o|[Nn]) echo "Skipping Nethermind database migration"; return 0;;
+        *) break;;
+      esac
+    done
+  fi
+
+  __docompose run --rm set-prune-marker "touch /var/lib/nethermind/migrate-flatdb"
+  echo "Restarting Nethermind to initiate migration"
+  echo "Nethermind will stop when migration is done, and restart on FlatDB."
+  echo "You can monitor progress with \"${__me} logs -f execution\"."
   restart execution
 }
 
@@ -3112,31 +3299,38 @@ __detect_v6() {
 
 
 __get_value_from_env() {
-  # Call with variable name to read, env file name, and global variable to assign the __value to
-  # Also sets global __found
-  local var_name="$1"
-  local env_file="$2"
-  local output_var="$3"
-  local output
-  local parsed_value
-  local awk_exe
+  # Call with variable name to read, env file name, and variable to assign the value to.
+  # Optionally, add the name of a variable to set to 1 if the variable is in the env file, 0 if not.
+  # The output variables can be globals or locals of the caller (bash dynamic scoping)
+  local _var_name="$1"
+  local _env_file="$2"
+  local _output_var="$3"
+  local _found_var="${4:-}"
+  local _output
+  local _parsed_value
+  local _parsed_found
+  local _awk_exe
+  local _out_name
 
-  if [[ "${output_var}" = "parsed_value" || "${output_var}" = "output_var" \
-      || "${output_var}" = "output" || "${output_var}" = "env_file" \
-      || "${output_var}" = "var_name" ]]; then
-    echo "__get_value_from_env was called with a conflicting output variable: ${output_var}"
-    echo "This is a bug."
-    exit 70
-  fi
+  # Locals are "_name" because "printf -v" assigns by name - see CONTRIBUTING.md
+  for _out_name in "${_output_var}" "${_found_var}"; do
+    case "${_out_name}" in
+      _parsed_value|_parsed_found|_output_var|_found_var|_output|_env_file|_var_name|_awk_exe|_out_name)
+        echo "__get_value_from_env was called with a conflicting output variable: ${_out_name}"
+        echo "This is a bug."
+        exit 70
+        ;;
+    esac
+  done
 
   if [[ "$OSTYPE" = "darwin"* ]]; then
-    awk_exe="gawk"  # Built-in awk can't handle multi-line. Does require brew install gawk
+    _awk_exe="gawk"  # Built-in awk can't handle multi-line. Does require brew install gawk
   else
-    awk_exe="awk"
+    _awk_exe="awk"
   fi
 
 #shellcheck disable=SC2016
-  output=$(${awk_exe} -v var="${var_name}" '
+  _output=$(${_awk_exe} -v var="${_var_name}" '
     BEGIN { __found = 0; __value = "" }
 
     # Skip empty lines and comments
@@ -3219,17 +3413,20 @@ __get_value_from_env() {
       print "EOF"
       print "__found=" __found
     }
-  ' "${env_file}")
+  ' "${_env_file}")
 
   # Parse __value using here-doc style
 #shellcheck disable=SC2016
-  parsed_value=$(${awk_exe} '/^__value<<EOF$/ {getline; while ($0 != "EOF") { print; getline } }' <<< "${output}")
-  # Parse __found directly into a global variable
+  _parsed_value=$(${_awk_exe} '/^__value<<EOF$/ {getline; while ($0 != "EOF") { print; getline } }' <<< "${_output}")
+  # Parse __found, and hand it back only if the caller asked for it
 #shellcheck disable=SC2016
-  __found=$(${awk_exe} -F= '/^__found=/ {print $2}' <<< "${output}")
+  _parsed_found=$(${_awk_exe} -F= '/^__found=/ {print $2}' <<< "${_output}")
+  if [[ -n "${_found_var}" ]]; then
+    printf -v "${_found_var}" '%s' "${_parsed_found}"
+  fi
 
   # assign __value to caller’s variable
-  printf -v "${output_var}" '%s' "${parsed_value}"
+  printf -v "${_output_var}" '%s' "${_parsed_value}"
 }
 
 
@@ -3329,12 +3526,14 @@ __update_value_in_env() {
 # backup that still has a sane value. Runs against .env.source, so the migration picks it up.
 __repair_core_files() {
   local candidate
+  local found
   local repaired
   local good_value=""
   local good_file=""
+  local core_files
 
-  __get_value_from_env "CORE_FILES" "${__env_file}.source" "__value"
-  if [[ "${__found}" -eq 0 ]] || [[ "${__value}" != *'$'* && "${__value}" != *'{'* ]]; then
+  __get_value_from_env "CORE_FILES" "${__env_file}.source" "core_files" "found"
+  if [[ "${found}" -eq 0 ]] || [[ "${core_files}" != *'$'* && "${core_files}" != *'{'* ]]; then
     return 0
   fi
 
@@ -3343,8 +3542,8 @@ __repair_core_files() {
     if [[ ! -f "${candidate}" ]]; then
       continue
     fi
-    __get_value_from_env "CORE_FILES" "${candidate}" "repaired"
-    if [[ "${__found}" -eq 1 && -n "${repaired}" && "${repaired}" != *'$'* && "${repaired}" != *'{'* ]]; then
+    __get_value_from_env "CORE_FILES" "${candidate}" "repaired" "found"
+    if [[ "${found}" -eq 1 && -n "${repaired}" && "${repaired}" != *'$'* && "${repaired}" != *'{'* ]]; then
       good_value="${repaired}"
       good_file="${candidate}"
     fi
@@ -3364,6 +3563,97 @@ __repair_core_files() {
 }
 
 
+# Called with network and mev relays
+__adjust_epbs_urls() {
+  local network=$1
+  local mev_relays=$2
+  local -a relay_entries=()
+  local relay_entry
+  local -A builders=()
+  local builder
+  local builder_url
+  local urls
+  local match=0
+
+  case "${network}" in
+    plataberget)
+      builders=(
+        ['Titan']="https://plataberget.titanrelay.xyz"
+        ['Ultra Sound']="https://relay-plataberget.ultrasound.money"
+      )
+      ;;
+    sepolia)
+      builders=(
+        ['Bombora']="https://sepolia.bombora.workers.dev"
+        ['nflaig']="https://builder-sepolia.nflaig.dev"
+        ['Titan']="https://sepolia.titanrelay.xyz"
+      )
+      ;;
+    hoodi)
+      builders=(
+        ['Aestus']="https://hoodi.aestus.live"
+        ['Bombora']="https://hoodi.bombora.network"
+        ['Flashbots']="https://boost-relay-hoodi.flashbots.net"
+        ['nflaig']="https://builder-hoodi.nflaig.dev"
+        ['pk910']="https://builder-hoodi.pk910.de"
+        ['Titan']="https://hoodi.titanrelay.xyz"
+        ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
+      )
+      ;;
+    mainnet)
+      ;;
+  esac
+
+  if [[ "${#builders[@]}" -eq 0 ]]; then
+    echo -n
+    return 0
+  fi
+
+  if [[ "${mev_relays}" =~ aestus ]]; then
+    relay_entries+=('Aestus')
+  fi
+  if [[ "${mev_relays}" =~ agnostic ]]; then
+    relay_entries+=('Agnostic')
+  fi
+  if [[ "${mev_relays}" =~ bloxroute ]]; then
+    relay_entries+=('bloXroute')
+  fi
+  if [[ "${mev_relays}" =~ flashbots ]]; then
+    relay_entries+=('Flashbots')
+  fi
+  if [[ "${mev_relays}" =~ titanrelay ]]; then
+    relay_entries+=('Titan')
+  fi
+  if [[ "${mev_relays}" =~ ultrasound ]]; then
+    relay_entries+=('Ultra Sound')
+  fi
+
+  urls='"'$'\n'
+  for relay_entry in "${relay_entries[@]}"; do
+    for builder in "${!builders[@]}"; do
+      if [[ "${relay_entry}" = "${builder}" ]]; then
+        urls+="${builders[$builder]},"$'\n'
+        match=1
+      fi
+    done
+  done
+
+# No match, assign default
+  if [[ "${match}" -eq 0 ]]; then
+    for builder_url in "${builders[@]}"; do
+      urls+="${builder_url},"$'\n'
+    done
+  fi
+
+# Remove trailing comma and add closing quote
+  urls="${urls%,$'\n'}"$'\n'
+  urls+='"'
+  printf '%s' "${urls}"
+
+  return 0
+}
+
+
 __migrate_env() {
   local old_vars=( DDNS_PROXY DDNS_SUBDOMAIN ERA_URL RPC_URL CB_PBS_DOCKER_TAG CB_PBS_DOCKER_REPO MEV_MIN_BID MEV_BUILD_FACTOR )
   local new_vars=( CF_PROXY DDNS_HOST ERE_URL RPC_URLS CB_DOCKER_TAG CB_DOCKER_REPO EPBS_MIN_BID EPBS_BUILD_FACTOR )
@@ -3373,6 +3663,20 @@ __migrate_env() {
   local var
   local varname
   local lido_network
+  local network
+  local mev_boost
+  local mev_relays
+  local value
+  local found
+  local target_ver
+  local siren_password
+  local nethermind_flatdb
+  local cl_p2p_port
+  local prysm_udp_port
+  local el_archive_node
+  local el_minimal_node
+  local cl_archive_node
+  local cl_minimal_node
 
   if [[ ! -f "${__env_file}" ]]; then
     return 0
@@ -3405,14 +3709,14 @@ __migrate_env() {
 
 # Always make sure we have a SIREN password
   var="SIREN_PASSWORD"
-  __get_value_from_env "${var}" "${__env_file}" "SIREN_PASSWORD"
-  if [[ -z "${SIREN_PASSWORD}" ]]; then
-    SIREN_PASSWORD=$(head -c 8 /dev/urandom | od -A n -t u8 | tr -d '[:space:]' | sha256sum | head -c 32)
-    __update_value_in_env "${var}" "${!var}" "${__env_file}"
+  __get_value_from_env "${var}" "${__env_file}" "siren_password"
+  if [[ -z "${siren_password}" ]]; then
+    siren_password=$(head -c 8 /dev/urandom | od -A n -t u8 | tr -d '[:space:]' | sha256sum | head -c 32)
+    __update_value_in_env "${var}" "${siren_password}" "${__env_file}"
   fi
 
   var=ENV_VERSION
-  __get_value_from_env "${var}" "default.env" "__target_ver"
+  __get_value_from_env "${var}" "default.env" "target_ver"
   __get_value_from_env "${var}" "${__env_file}" "__source_ver"
 
 # An unreadable ENV_VERSION reads as an empty string, and "" is 0 in arithmetic tests. That would
@@ -3430,16 +3734,15 @@ __migrate_env() {
     __final_msg+="\nsuch as Ansible, or from a template in your own repository, make sure ENV_VERSION is kept.\n"
   fi
 
-# shellcheck disable=SC2154
-  if [[ "${__keep_targets}" -eq 1 && "${__target_ver}" -le "${__source_ver}" ]]; then  # No changes in template, do nothing
+  if [[ "${__keep_targets}" -eq 1 && "${target_ver}" -le "${__source_ver}" ]]; then  # No changes in template, do nothing
     return 0
   fi
 
   if [[ "${__keep_targets}" -eq 0 ]]; then
     echo "Refreshing build targets in ${__env_file}"
   fi
-  if [[ "${__target_ver}" -gt "${__source_ver}" ]]; then
-    echo "Migrating ${__env_file} to version ${__target_ver}"
+  if [[ "${target_ver}" -gt "${__source_ver}" ]]; then
+    echo "Migrating ${__env_file} to version ${target_ver}"
     echo "Note this is not an ${__project_name} version, it is an internal config file version"
   fi
 
@@ -3471,21 +3774,22 @@ __migrate_env() {
       continue
     fi
 
-    __get_value_from_env "${var}" "${__env_file}.source" "__value"
-    if [[ "${__found}" -eq 1 ]]; then  # Only if variable isn't new in default.env
+    __get_value_from_env "${var}" "${__env_file}.source" "value" "found"
+    if [[ "${found}" -eq 1 ]]; then  # Only if variable isn't new in default.env
       if [[ "${var}" = "CORE_FILES" || "${var}" = "CUSTOM_FILES" ]]; then
-        __migrate_compose_files
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __migrate_compose_files "${value}" "${network}" "value"
       fi
       # Remove after Glamsterdam
       # A pre-54 .env had no CORE_FILES and COMPOSE_FILE held the yml files. Only split it up when
       # it really looks like that - a version 54 or later COMPOSE_FILE refers to CORE_FILES, and
       # copying that into CORE_FILES makes it self-referential and loses the client choice.
       if [[ "${__source_ver}" -lt "54" && "${var}" = "COMPOSE_FILE" ]]; then
-        if [[ "${__value}" == *'$'* || "${__value}" == *'{'* ]]; then
+        if [[ "${value}" == *'$'* || "${value}" == *'{'* ]]; then
           echo "Warning: ENV_VERSION in ${__env_file} is ${__source_ver}, but COMPOSE_FILE already is"
           echo "in the version 54 or later format. Not deriving CORE_FILES from it."
           __final_msg+="\nWARNING: Your ${__env_file} had ENV_VERSION ${__source_ver} with a COMPOSE_FILE of"
-          __final_msg+="\n\"${__value}\", which is the format used from ENV_VERSION 54 onwards."
+          __final_msg+="\n\"${value}\", which is the format used from ENV_VERSION 54 onwards."
           __final_msg+="\n${__me} does not create that combination, so something else wrote your ${__env_file}."
           __final_msg+="\nPlease check ${__env_file} against default.env, and confirm CORE_FILES lists the yml"
           __final_msg+="\nfiles you expect - \"${__me} config\" will rebuild it for you if it does not."
@@ -3493,143 +3797,211 @@ __migrate_env() {
           __final_msg+="\nin your own repository, check that it keeps ENV_VERSION in step with the rest of the"
           __final_msg+="\nfile. A stale ENV_VERSION makes ${__me} re-run old migrations against a current file.\n"
         else
-          __update_value_in_env "CORE_FILES" "${__value}" "${__env_file}"
+          # There was no CORE_FILES to apply yml renames to, so apply them here
+          __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+          __migrate_compose_files "${value}" "${network}" "value"
+          __update_value_in_env "CORE_FILES" "${value}" "${__env_file}"
         fi
 # shellcheck disable=SC2016
-        __value='${CORE_FILES}${CUSTOM_FILES:+:${CUSTOM_FILES}}'
+        value='${CORE_FILES}${CUSTOM_FILES:+:${CUSTOM_FILES}}'
       fi
       # Remove after Glamsterdam
-      if [[ "${var}" = "NODE_EXPORTER_COLLECTOR_MOUNT_PATH" && "${__value}" = "/dev/null" ]]; then
-        __value=""
+      if [[ "${var}" = "NODE_EXPORTER_COLLECTOR_MOUNT_PATH" && "${value}" = "/dev/null" ]]; then
+        value=""
       fi
       # Remove after Glamsterdam
-      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${__value}" =~ ^https://beaconstate.info ]]; then
-        __value="https://sync-mainnet.beaconcha.in"
+      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://beaconstate.info ]]; then
+        value="https://sync-mainnet.beaconcha.in"
       fi
       # Remove after Glamsterdam
-      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${__value}" =~ ^https://hoodi.beaconstate.info ]]; then
-        __value="https://hoodi.checkpoint.sigp.io"
+      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://hoodi.beaconstate.info ]]; then
+        value="https://hoodi.checkpoint.sigp.io"
       fi
       # Remove after Glamsterdam
-      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${__value}" =~ ^https://sepolia.beaconstate.info ]]; then
-        __value="https://checkpoint-sync.sepolia.ethpandaops.io"
+      if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://sepolia.beaconstate.info ]]; then
+        value="https://checkpoint-sync.sepolia.ethpandaops.io"
       fi
       # Remove after Glamsterdam
       if [[ "${__source_ver}" -lt "69" && "${var}" = "VALIDATOR_EJECTOR_TAG" ]]; then
-        __get_value_from_env "${var}" "default.env" "__value"  # Older ejectors cannot verify EDF oracle reports
+        __get_value_from_env "${var}" "default.env" "value"  # Older ejectors cannot verify EDF oracle reports
       fi
       # Remove after Glamsterdam
-      if [[ "${__source_ver}" -lt "69" && "${var}" = "VE_ORACLE_ADDRESSES_ALLOWLIST" && -n "${__value}" ]]; then
+      if [[ "${__source_ver}" -lt "78" && "${var}" = "VE_ORACLE_ADDRESSES_ALLOWLIST" && -n "${value}" ]]; then
         __get_value_from_env "NETWORK" "${__env_file}.source" "lido_network"
         if [[ "${lido_network}" =~ ^(mainnet|hoodi)$ ]]; then
-          __value="$(__lido_oracle_allowlist "${lido_network}")"
+          value="$(__lido_oracle_allowlist "${lido_network}")"
         fi
       fi
       # Remove after Glamsterdam
-      if [[ "${__source_ver}" -lt "59" && "${var}" = "CL_NODE_TYPE" && "${__value}" = "archive"
+      if [[ "${__source_ver}" -lt "59" && "${var}" = "CL_NODE_TYPE" && "${value}" = "archive"
             && ${COMPOSE_FILE} =~ (prysm\.yml|prysm-cl-only\.yml|lighthouse\.yml|lighthouse-cl-only\.yml|lodestar\.yml|lodestar-cl-only\.yml|caplin\.yml) ]]; then
-        __value="blob-archive"
+        value="blob-archive"
       fi
       # Remove after Glamsterdam
       if [[ "${__source_ver}" -lt "65" && "${var}" = "EL_EXTRAS" && "${COMPOSE_FILE}" =~ nethermind\.yml ]]; then
-        if [[ -z "${__value}" ]]; then
-          __value="--LogIndex.Enabled true"
-        elif [[ ! "${__value}" =~ Logindex\.Enabled|logindex-enabled ]]; then
-          __value+=" --LogIndex.Enabled true"
+        if [[ -z "${value}" ]]; then
+          value="--LogIndex.Enabled true"
+        elif [[ ! "${value}" =~ Logindex\.Enabled|logindex-enabled ]]; then
+          value+=" --LogIndex.Enabled true"
         fi
       fi
       # Remove after Glamsterdam
       if [[ "${__source_ver}" -lt "71" && "${var}" = "EL_EXTRAS" && "${COMPOSE_FILE}" =~ nethermind\.yml ]]; then
-        __get_value_from_env "NETHERMIND_FLATDB" "${__env_file}.source" "NETHERMIND_FLATDB"
-        if [[ "${NETHERMIND_FLATDB}" = "flatintrie" ]]; then
-          if [[ -z "${__value}" ]]; then
-            __value="--FlatDb.Layout=FlatInTrie"
-          elif [[ ! "${__value}" =~ --FlatDb\.Layout|flatdb-layout ]]; then
-            __value+=" --FlatDb.Layout=FlatInTrie"
+        __get_value_from_env "NETHERMIND_FLATDB" "${__env_file}.source" "nethermind_flatdb"
+        if [[ "${nethermind_flatdb}" = "flatintrie" ]]; then
+          if [[ -z "${value}" ]]; then
+            value="--FlatDb.Layout=FlatInTrie"
+          elif [[ ! "${value}" =~ --FlatDb\.Layout|flatdb-layout ]]; then
+            value+=" --FlatDb.Layout=FlatInTrie"
           fi
         fi
       fi
-
       # Remove after Glamsterdam
-      if [[ "${__source_ver}" -lt "72" && "${var}" = "EPBS_BUILD_FACTOR" && "${__value}" =~ ^0*100$ ]]; then
-        __value="always"  # 100 used to mean "always", it now means "maxprofit"
+      if [[ "${__source_ver}" -lt "72" && "${var}" = "EPBS_BUILD_FACTOR" && "${value}" =~ ^0*100$ ]]; then
+        value="always"  # 100 used to mean "always", it now means "maxprofit"
+      fi
+      # Remove after Hegotá
+      # Adjust RIGHT after each network's Glamsterdam hardfork
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "MEV_BOOST" && "${value}" = "true" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        if [[ "${network}" =~ ^(sepolia)$ ]]; then
+          value=false
+          echo "Disabled MEV Boost on ${network}"
+          __final_msg+="\n${network} has gone through Glamsterdam hardfork. MEV Boost has been disabled. Use ePBS instead.\n"
+        fi
+      fi
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "MEV_RELAYS" && -n "${value}" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        if [[ "${network}" =~ ^(sepolia)$ ]]; then
+          value=""
+        fi
+      fi
+      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDERS" && "${value}" = "false" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+          value=true
+          echo "Enabled ePBS on ${network}"
+        fi
+      fi
+      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+        if [[ "${network}" = "sepolia" && "${mev_boost}" = "true" ]]; then
+          __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
+          value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
+          echo "Set ePBS builder URLs on ${network}"
+        fi
+      fi
+      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
+      if [[ "${__source_ver}" -lt "74" && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+        if [[ "${network}" = "hoodi" && "${mev_boost}" = "true" ]]; then
+          __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
+          value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
+          echo "Set ePBS builder URLs on ${network}"
+        fi
       fi
 
       if [[ "${var}" = "CL_QUIC_PORT" ]]; then
-        __get_value_from_env "CL_P2P_PORT" "${__env_file}.source" "CL_P2P_PORT"
-        if [[ -n "${CL_P2P_PORT}" && "${CL_P2P_PORT}" = "${__value}" ]]; then
-          __value=$((__value + 1))
-          echo "Adjusted CL_QUIC_PORT to ${__value} so it does not conflict with CL_P2P_PORT"
+        __get_value_from_env "CL_P2P_PORT" "${__env_file}.source" "cl_p2p_port"
+        if [[ -n "${cl_p2p_port}" && "${cl_p2p_port}" = "${value}" ]]; then
+          value=$((value + 1))
+          echo "Adjusted CL_QUIC_PORT to ${value} so it does not conflict with CL_P2P_PORT"
         fi
-        __get_value_from_env "PRYSM_UDP_PORT" "${__env_file}.source" "PRYSM_UDP_PORT"
-        if [[ -n "${PRYSM_UDP_PORT}" && "${PRYSM_UDP_PORT}" = "${__value}" ]]; then  # just in case this is one ahead
-          __value=$((__value + 1))
-          echo "Adjusted CL_QUIC_PORT to ${__value} so it does not conflict with PRYSM_UDP_PORT"
+        __get_value_from_env "PRYSM_UDP_PORT" "${__env_file}.source" "prysm_udp_port"
+        if [[ -n "${prysm_udp_port}" && "${prysm_udp_port}" = "${value}" ]]; then  # just in case this is one ahead
+          value=$((value + 1))
+          echo "Adjusted CL_QUIC_PORT to ${value} so it does not conflict with PRYSM_UDP_PORT"
         fi
       fi
 
       if [[ "${__keep_targets}" -eq 0 && "${var}" =~ (_TAG|_REPO|_TARGET|_DOCKERFILE)$ && ! "${var}" = "PG_DOCKER_TAG" ]]; then
-        __get_value_from_env "${var}" "default.env" "__value"  # Reset build target to default.env __value
+        __get_value_from_env "${var}" "default.env" "value"  # Reset build target to default.env value
       fi
-      __update_value_in_env "${var}" "${__value}" "${__env_file}"
+      __update_value_in_env "${var}" "${value}" "${__env_file}"
     else  # New variables, but they need to be adjusted
       # Remove after Glamsterdam
       if [[ "${__source_ver}" -lt "48" && "${var}" = "EL_NODE_TYPE" ]]; then
-        __get_value_from_env "EL_ARCHIVE_NODE" "${__env_file}.source" "EL_ARCHIVE_NODE"
-        if [[ "${EL_ARCHIVE_NODE}" = "true" ]]; then
-          __value=archive
+        __get_value_from_env "EL_ARCHIVE_NODE" "${__env_file}.source" "el_archive_node"
+        if [[ "${el_archive_node}" = "true" ]]; then
+          value=archive
         else
-          __get_value_from_env "EL_MINIMAL_NODE" "${__env_file}.source" "EL_MINIMAL_NODE"
-          case "${EL_MINIMAL_NODE}" in
-            true) __value=pre-merge-expiry;;
-            aggressive) __value=aggressive-expiry;;
-            rolling) __value=rolling-expiry;;
-            *) __value=full;;
+          __get_value_from_env "EL_MINIMAL_NODE" "${__env_file}.source" "el_minimal_node"
+          case "${el_minimal_node}" in
+            true) value=pre-merge-expiry;;
+            aggressive) value=aggressive-expiry;;
+            rolling) value=rolling-expiry;;
+            *) value=full;;
           esac
         fi
-        __update_value_in_env "${var}" "${__value}" "${__env_file}"
+        __update_value_in_env "${var}" "${value}" "${__env_file}"
       fi
       # Remove after Glamsterdam
       if [[ "${__source_ver}" -lt "48" && "${var}" = "CL_NODE_TYPE" ]]; then
-        __get_value_from_env "CL_ARCHIVE_NODE" "${__env_file}.source" "CL_ARCHIVE_NODE"
-        if [[ "${CL_ARCHIVE_NODE}" = "true" ]]; then
-          __value=archive
+        __get_value_from_env "CL_ARCHIVE_NODE" "${__env_file}.source" "cl_archive_node"
+        if [[ "${cl_archive_node}" = "true" ]]; then
+          value=archive
         else
-          __get_value_from_env "CL_MINIMAL_NODE" "${__env_file}.source" "CL_MINIMAL_NODE"
-          case "${CL_MINIMAL_NODE}" in
-            true) __value=pruned;;
-            *) __value=full;;
+          __get_value_from_env "CL_MINIMAL_NODE" "${__env_file}.source" "cl_minimal_node"
+          case "${cl_minimal_node}" in
+            true) value=pruned;;
+            *) value=full;;
           esac
         fi
-        __update_value_in_env "${var}" "${__value}" "${__env_file}"
+        __update_value_in_env "${var}" "${value}" "${__env_file}"
+      fi
+      # Remove after Glamsterdam
+      # These could be new or existing; cover either case
+      # Adjust RIGHT after each network's Glamsterdam hardfork
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDERS" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+          value=true
+          echo "Enabled ePBS on ${network}"
+          __update_value_in_env "${var}" "${value}" "${__env_file}"
+        fi
+      fi
+      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDER_URLS" ]]; then
+        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+          __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
+          value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
+          echo "Set ePBS builder URLs on ${network}"
+          __update_value_in_env "${var}" "${value}" "${__env_file}"
+        fi
       fi
     fi
   done < "./default.env"
 
-  # Move __value from old variable name(s) to new one(s)
+  # Move value from old variable name(s) to new one(s)
   for index in "${!old_vars[@]}"; do
     var=${old_vars[index]}
-    __get_value_from_env "${var}" "${__env_file}.source" "__value"
+    __get_value_from_env "${var}" "${__env_file}.source" "value" "found"
     # Remove after Glamsterdam
-    if [[ "${__source_ver}" -lt "67" && "${var}" = "CB_PBS_DOCKER_REPO" && ${__value} = "ghcr.io/commit-boost/pbs" ]]; then
-      __value="ghcr.io/commit-boost/commit-boost"
+    if [[ "${__source_ver}" -lt "67" && "${var}" = "CB_PBS_DOCKER_REPO" && ${value} = "ghcr.io/commit-boost/pbs" ]]; then
+      value="ghcr.io/commit-boost/commit-boost"
     fi
     # Remove after Glamsterdam
-    if [[ "${__source_ver}" -lt "72" && "${var}" = "MEV_BUILD_FACTOR" && "${__value}" =~ ^0*100$ ]]; then
-      __value="always"  # 100 used to mean "always", it now means "maxprofit"
+    if [[ "${__source_ver}" -lt "72" && "${var}" = "MEV_BUILD_FACTOR" && "${value}" =~ ^0*100$ ]]; then
+      value="always"  # 100 used to mean "always", it now means "maxprofit"
     fi
-    if [[ "${__found}" -eq 1 ]]; then
-      __update_value_in_env "${new_vars[index]}" "${__value}" "${__env_file}"
+    if [[ "${found}" -eq 1 ]]; then
+      __update_value_in_env "${new_vars[index]}" "${value}" "${__env_file}"
     fi
   done
 # Check whether we run a CL or VC, if so nag about FEE_RECIPIENT
-  __value="${COMPOSE_FILE}"
 # It's CL&VC, CL-only, or VC-only
-  if [[ "${__value}" =~ (prysm\.yml|lighthouse\.yml|teku\.yml|nimbus\.yml|lodestar\.yml|-cl-only\.yml|-allin1\.yml|-vc-only\.yml) ]]; then
+  if __i_haz_cl_or_vc; then
     # Check for rewards
     var="FEE_RECIPIENT"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ -z "${__value}" || ${__value} != 0x* || ${#__value} -ne 42 ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "value"
+    if [[ -z "${value}" || ${value} != 0x* || ${#value} -ne 42 ]]; then
       if [[ "${__non_interactive}" -eq 0 ]]; then
         whiptail --msgbox "A fee recipient ETH wallet address is required in order to start the client. This is \
 for priority fees and, optionally, MEV. Please enter a valid ETH address in the next screen. Refer to \
@@ -3929,9 +4301,11 @@ __run_post_update_script() {
 # Arguments are passed, but shellcheck doesn't recognize that
 # shellcheck disable=SC2120
 update() {
+  local var
   local targetcli
   local script_dir
   local uniq_id
+  local lock_file
   local screen_session
   local old_sessions
   local session_id
@@ -3942,6 +4316,9 @@ update() {
   local latest_tag
   local env_ts
   local tempo_ts  # Remove after Glamsterdam
+  local eth_docker_tag
+  local repo_free_space
+  local regex
 
   if [[ "$*" =~ --debug ]]; then
     __debug=1
@@ -3955,13 +4332,14 @@ update() {
   script_dir="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
   uniq_id="${script_dir//\//_}"
   if [[ ! "$OSTYPE" = "darwin"* ]]; then
-    __lock_file="${uniq_id}_lock"
-    ${__as_owner} touch "/tmp/${__lock_file}"
-    exec 200<"/tmp/${__lock_file}"
+    lock_file="${uniq_id}_lock"
+    ${__as_owner} touch "/tmp/${lock_file}"
+    exec 200<"/tmp/${lock_file}"
     if ! flock -n 200; then
       echo "Another instance of \"${__me} update\" is running. Aborting."
       exit 1
     fi
+    __lock_file="${lock_file}"  # Only now, so that __handle_error never removes another instance's lock file
   fi
 
   __during_update=1
@@ -3977,14 +4355,14 @@ update() {
     dirty=0
   fi
 
-  __free_space=$(df -P "$(pwd)" | awk '/[0-9]%/{print $(NF-2)}')
+  repo_free_space=$(df -P "$(pwd)" | awk '/[0-9]%/{print $(NF-2)}')
 
-  __regex='^[0-9]+$'
-  if [[ ! "${__free_space}" =~ ${__regex} ]] ; then
+  regex='^[0-9]+$'
+  if [[ ! "${repo_free_space}" =~ ${regex} ]] ; then
     echo "Unable to determine free disk space. This is likely a bug."
-    echo "df reports $(df -P "$(pwd)") and __free_space is ${__free_space}"
+    echo "df reports $(df -P "$(pwd)") and free space is ${repo_free_space}"
     exit 70
-  elif [[ "$(df -P "$(pwd)" | awk '/[0-9]%/{print $(NF-2)}')" -lt 1024 ]]; then
+  elif [[ "${repo_free_space}" -lt 1024 ]]; then
     echo "You have less than 1 MiB of space left on $(pwd)."
     echo "Aborting, as an update is not safe."
     exit 1
@@ -4083,16 +4461,16 @@ update() {
 
     set +e
     var="ETH_DOCKER_TAG"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ -z "${__value}" || "${__value}" = "latest" ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "eth_docker_tag"
+    if [[ -z "${eth_docker_tag}" || "${eth_docker_tag}" = "latest" ]]; then
       export ETHDPINNED=""
       branch=$(git rev-parse --abbrev-ref HEAD)
-      if [[ "${branch}" =~ ^tag-* ]]; then
-        git checkout main
+      if [[ "${branch}" =~ ^tag- ]]; then
+        ${__as_owner} git checkout main
       fi
       ${__as_owner} git pull origin main
     else
-      if [[ "${__value}" = "stable" ]]; then
+      if [[ "${eth_docker_tag}" = "stable" ]]; then
         if [[ "${__distro}" =~ (debian|ubuntu) ]]; then
           if ! dpkg-query -W -f='${Status}' curl 2>/dev/null | grep -q "ok installed" || ! dpkg-query -W -f='${Status}' jq 2>/dev/null | grep -q "ok installed"; then
             if [[ "${__cannot_sudo}" -eq 0 ]]; then
@@ -4114,11 +4492,11 @@ update() {
           echo "Try again later or change to a specific pinned tag for \"ETH_DOCKER_TAG\" in \".env\""
           exit 1
         fi
-        __value="${latest_tag}"
+        eth_docker_tag="${latest_tag}"
       fi
-      export ETHDPINNED="${__value}"
+      export ETHDPINNED="${eth_docker_tag}"
       ${__as_owner} git fetch --tags
-      ${__as_owner} git checkout -B "tag-${__value}" "tags/${__value}"
+      ${__as_owner} git checkout -B "tag-${eth_docker_tag}" "tags/${eth_docker_tag}"
     fi
     export GITEXITCODE=$?
     set -e
@@ -4331,15 +4709,16 @@ __verify_ancient_dir() {
 
 
 resync-execution() {
+  local var
   local el_volume
   local el_client
   local extra_msg
   local yn
+  local ancient_dir
 
 # Check for EL client
-  __value="${COMPOSE_FILE}"
 
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *erigon.yml*)
       el_volume='erigon-el-data'
       el_client="Erigon"
@@ -4379,6 +4758,11 @@ resync-execution() {
       el_volume='ethrex-el-data'
       el_client="Ethrex"
       extra_msg="A full resync should take a few hours.\nYou can use https://rescuenode.com to keep attesting during resync."
+      ;;
+    *xone.yml*)
+      el_volume='xone-el-data'
+      el_client="xOne"
+      extra_msg="You can use https://rescuenode.com to keep attesting during resync."
       ;;
     *) echo "You do not appear to be running an execution layer client. Nothing to do."; return 0;;
   esac
@@ -4423,10 +4807,10 @@ resync-execution() {
     fi
   fi
   var="ANCIENT_DIR"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if __verify_ancient_dir "${__value}"; then
-    echo "Removing contents of ancient/static directory ${__value}"
-    ${__auto_sudo} rm -rf "${__value%/}/"*
+  __get_value_from_env "${var}" "${__env_file}" "ancient_dir"
+  if __verify_ancient_dir "${ancient_dir}"; then
+    echo "Removing contents of ancient/static directory ${ancient_dir}"
+    ${__auto_sudo} rm -rf "${ancient_dir%/}/"*
   fi
   echo
   echo "${el_client} stopped and database deleted."
@@ -4437,14 +4821,15 @@ resync-execution() {
 
 
 resync-consensus() {
+  local var
   local cl_volume
   local cl_client
   local yn
+  local checkpoint_sync_url
 
   # Check for CL client
-  __value="${COMPOSE_FILE}"
 
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *lighthouse.yml*|*lighthouse-cl-only.yml*) cl_volume='lhconsensus-data'; cl_client="Lighthouse";;
     *teku-allin1.yml*) cl_volume='wipe-cl-db'; cl_client="Teku";;
     *teku.yml*|*teku-cl-only.yml*) cl_volume='tekuconsensus-data'; cl_client="Teku";;
@@ -4453,9 +4838,10 @@ resync-consensus() {
     *nimbus-unified.yml*) cl_volume='wipe-cl-db'; cl_client="Nimbus Unified";;
     *lodestar.yml*|*lodestar-cl-only.yml*) cl_volume='lsconsensus-data'; cl_client="Lodestar";;
     *prysm.yml*|*prysm-cl-only.yml*) cl_volume='prysmconsensus-data'; cl_client="Prysm";;
-    *grandine-plugin.yml*|*grandine-plugin-allin1.yml*) cl_volume='wipe-cl-db'; cl_client="Grandine Plugin";;
+    *grandine-plugin.yml*|*grandine-plugin-cl-only.yml*|*grandine-plugin-allin1.yml*) cl_volume='wipe-cl-db'; cl_client="Grandine Plugin";;
     *grandine-allin1.yml*) cl_volume='wipe-cl-db'; cl_client="Grandine";;
     *grandine.yml*|*grandine-cl-only.yml*) cl_volume='grandineconsensus-data'; cl_client="Grandine";;
+    *ethlambda-cl-only.yml*) cl_volume='ethlambda-consensus-data'; cl_client="ethlambda";;
     *caplin.yml*) cl_volume='wipe-cl-db'; cl_client="Caplin";;
     *) echo "You do not appear to be running a consensus layer client. Nothing to do."; return;;
   esac
@@ -4473,9 +4859,9 @@ resync-consensus() {
 
   # Can we checkpoint sync?
   var="CHECKPOINT_SYNC_URL"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
+  __get_value_from_env "${var}" "${__env_file}" "checkpoint_sync_url"
   echo "This will stop ${cl_client} and delete its database to force a resync."
-  if [[ -z "${__value}" ]]; then
+  if [[ -z "${checkpoint_sync_url}" ]]; then
     read -rp "WARNING - CHECKPOINT_SYNC_URL not set, resync may take days. Do you wish to continue? (No/yes) " yn
   else
     read -rp "CHECKPOINT_SYNC_URL set, resync should finish in minutes. Do you wish to continue? (No/yes) " yn
@@ -4542,6 +4928,7 @@ prune-besu() {
   local exitstatus
   local regex
   local yn
+  local el_node_type
 
   while :
   do
@@ -4570,8 +4957,8 @@ prune-besu() {
 
   # Check for archive node
   var="EL_NODE_TYPE"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "archive" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
+  if [[ "${el_node_type}" = "archive" ]]; then
     echo "Besu is an archive node: Aborting."
     exit 1
   fi
@@ -4637,6 +5024,7 @@ prune-reth() {
   local sync_status
   local exitstatus
   local yn
+  local el_node_type
 
   while :
   do
@@ -4665,8 +5053,8 @@ prune-reth() {
 
   # Check for archive node
   var="EL_NODE_TYPE"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "archive" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
+  if [[ "${el_node_type}" = "archive" ]]; then
     echo "Reth is an archive node: Aborting."
     exit 1
   fi
@@ -4738,6 +5126,9 @@ prune-nethermind() {
   local sync_status
   local exitstatus
   local prune_result
+  local el_node_type
+  local network
+  local autoprune_nm
 
   while :
   do
@@ -4766,8 +5157,8 @@ prune-nethermind() {
 
   # Check for archive node
   var="EL_NODE_TYPE"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "archive" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
+  if [[ "${el_node_type}" = "archive" ]]; then
     echo "Nethermind is an archive node: Aborting."
     exit 1
   fi
@@ -4784,9 +5175,9 @@ prune-nethermind() {
   __get_docker_free_space
 
   var="NETWORK"
-  __get_value_from_env "${var}" "${__env_file}" "NETWORK"
+  __get_value_from_env "${var}" "${__env_file}" "network"
 
-  if [[ "${NETWORK}" =~ ^(mainnet|gnosis)$ ]]; then
+  if [[ "${network}" =~ ^(mainnet|gnosis)$ ]]; then
     min_free=262144000
     min_gib=250
   else
@@ -4833,12 +5224,12 @@ prune-nethermind() {
   fi
 
   var="AUTOPRUNE_NM"
-  __get_value_from_env "${var}" "${__env_file}" "AUTOPRUNE_NM"
+  __get_value_from_env "${var}" "${__env_file}" "autoprune_nm"
 
   if [[ "${__non_interactive}" -eq 0 ]]; then
     while true; do
-      if [[ "${AUTOPRUNE_NM}" = true ]]; then
-        if [[ "${NETWORK}" =~ ^(mainnet|gnosis)$ ]]; then
+      if [[ "${autoprune_nm}" = true ]]; then
+        if [[ "${network}" =~ ^(mainnet|gnosis)$ ]]; then
           threshold="350"
         else
           threshold="50"
@@ -4890,6 +5281,9 @@ execution | grep Full\" to see whether it is."
 prune-history() {
   local var
   local rpc_line
+  local rpc_port
+  local sync_status
+  local exitstatus
   local regex
   local client
   local extra_msg
@@ -4903,6 +5297,8 @@ prune-history() {
   local target_level
   local current_level
   local must_resync
+  local network
+  local el_node_type
 
   target=""
 
@@ -4947,27 +5343,27 @@ prune-history() {
 
 # pre-merge is only meaningful on mainnet or sepolia
   var=NETWORK
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${target}" = "pre-merge" && ! "${__value}" =~ ^(mainnet|sepolia)$ ]]; then
-    echo "There is no ${target} history for ${__value} network."
+  __get_value_from_env "${var}" "${__env_file}" "network"
+  if [[ "${target}" = "pre-merge" && ! "${network}" =~ ^(mainnet|sepolia)$ ]]; then
+    echo "There is no ${target} history for ${network} network."
     echo "Nothing to do. Aborting."
     exit 0
   fi
 
 # Check whether this has already been done
   var=EL_NODE_TYPE
-  __get_value_from_env "${var}" "${__env_file}" "EL_NODE_TYPE"
-  if [[ "${EL_NODE_TYPE}" = "${target}-expiry" ]]; then
-    echo "This node is already configured for \"${var}=${EL_NODE_TYPE}\"."
+  __get_value_from_env "${var}" "${__env_file}" "el_node_type"
+  if [[ "${el_node_type}" = "${target}-expiry" ]]; then
+    echo "This node is already configured for \"${var}=${el_node_type}\"."
     echo "Nothing to do. Aborting."
     exit 0
   fi
-  if [[ "${EL_NODE_TYPE}" = "archive" ]]; then
+  if [[ "${el_node_type}" = "archive" ]]; then
     echo "This node is an archive node, and should not use expired history"
     echo "Nothing to do. Aborting"
     exit 0
   fi
-  if [[ "${EL_NODE_TYPE}" = "custom" ]]; then
+  if [[ "${el_node_type}" = "custom" ]]; then
     echo "This node uses custom database settings, and ${__me} can't reconfigure it"
     echo "Edit \".env\" and change \"EL_NODE_TYPE\" and \"EL_EXTRAS\" as desired, then run"
     echo "\"${__me} resync-execution\""
@@ -4984,24 +5380,12 @@ prune-history() {
 
     case "${COMPOSE_FILE}" in
       *besu.yml*)
-        choices+=("rolling" "Rolling expiry (experimental)")
+        choices+=("rolling" "Rolling expiry, keeps ~5 months (experimental)")
         ;;
-      *erigon.yml*)
-        choices+=("rolling" "Rolling expiry")
+      *ethrex.yml*|*xone.yml*)  # no rolling-expiry support yet
         ;;
-      *nethermind.yml*)
-        choices+=("rolling" "Rolling expiry")
-        ;;
-      *reth.yml*)
-        choices+=("rolling" "Rolling expiry")
-        ;;
-      *geth.yml*)
-        choices+=("rolling" "Rolling expiry")
-        ;;
-      *ethrex.yml*)
-        ;;
-      *nimbus-el.yml*|*nimbus-unified.yml*)
-        choices+=("rolling" "Rolling expiry")
+      *)
+        choices+=("rolling" "Rolling expiry, keeps ~5 months")
         ;;
     esac
 
@@ -5028,7 +5412,7 @@ prune-history() {
       ;;
   esac
 
-  case "${EL_NODE_TYPE}" in
+  case "${el_node_type}" in
     full)
       current_level=0
       ;;
@@ -5051,7 +5435,7 @@ prune-history() {
       current_level=6
       ;;
     *)
-      echo "Unable to parse node type ${EL_NODE_TYPE}. This is a bug. Aborting"
+      echo "Unable to parse node type ${el_node_type}. This is a bug. Aborting"
       exit 70
       ;;
   esac
@@ -5120,6 +5504,16 @@ prune-history() {
         prune_marker=""
       fi
       ;;
+    *xone.yml*)
+      client="xOne"
+      if [[ "${target}" = "rolling" ]]; then
+        echo "${target} expiry is not supported by ${client}, or ${__project_name} doesn't know how to configure it."
+        echo "Aborting."
+        exit 1
+      fi
+      extra_msg="To switch to ${target} expiry requires a full resync.\nYou can use https://rescuenode.com to keep attesting during resync."
+      prune_marker=""
+      ;;
     *)
       echo "${__project_name} does not know how to prune ${target} history on ${client:-MysteryClient},"
       echo "nor how to configure it for ${target} history expiry on fresh sync."
@@ -5142,9 +5536,7 @@ prune-history() {
         esac
       done
     fi
-    var=EL_NODE_TYPE
-    EL_NODE_TYPE=${target}-expiry
-    __update_value_in_env "${var}" "${!var}" "${__env_file}"
+    __update_value_in_env "EL_NODE_TYPE" "${target}-expiry" "${__env_file}"
     __non_interactive=1
     resync-execution
     return 0
@@ -5191,9 +5583,7 @@ prune-history() {
     done
   fi
 
-  var=EL_NODE_TYPE
-  EL_NODE_TYPE=${target}-expiry
-  __update_value_in_env "${var}" "${!var}" "${__env_file}"
+  __update_value_in_env "EL_NODE_TYPE" "${target}-expiry" "${__env_file}"
   echo
   echo "Starting ${client} ${target} history prune"
   __docompose run --rm set-prune-marker "touch ${prune_marker}"
@@ -5214,6 +5604,7 @@ prune-lighthouse() {
   local exitstatus
   local regex
   local yn
+  local cl_node_type
 
   while :
   do
@@ -5235,16 +5626,15 @@ prune-lighthouse() {
     __non_interactive=1
   fi
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ (lighthouse.\yml|lighthouse-cl-only\.yml) ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ (lighthouse\.yml|lighthouse-cl-only\.yml) ]]; then
     echo "You do not appear to be using Lighthouse, aborting."
     exit 1
   fi
 
   # Check for archive node
   var="CL_NODE_TYPE"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" =~ archive$ ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "cl_node_type"
+  if [[ "${cl_node_type}" =~ archive$ ]]; then
     echo "Lighthouse is an archive node: Aborting."
     exit 1
   fi
@@ -5302,11 +5692,9 @@ prune-lighthouse() {
 
 
 __prep-keyimport() {
-  local var
   local files
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ (prysm\.yml|lighthouse\.yml|teku\.yml|nimbus\.yml|lodestar\.yml|-allin1\.yml|vc-only\.yml) ]]; then
+  if ! __i_haz_vc; then
     echo "You do not appear to be running a validator client. Aborting."
     exit 1
   fi
@@ -5381,18 +5769,33 @@ __prep-keyimport() {
 }
 
 
+# True if COMPOSE_FILE includes a file that defines a validator client, and with it the
+# "validator-keys" service that key management runs against. Keep in sync with:
+#   grep -l '^  validator-keys:' ./*.yml
+__i_haz_vc() {
+  [[ "${COMPOSE_FILE}" =~ ((prysm|lighthouse|teku|nimbus|lodestar|grandine|grandine-plugin)\.yml|-vc-only\.yml|-allin1\.yml) ]]
+}
+
+
+# True if COMPOSE_FILE includes a consensus client, a validator client, or both. Used to
+# decide whether a fee recipient needs to be set.
+__i_haz_cl_or_vc() {
+  __i_haz_vc || [[ "${COMPOSE_FILE}" =~ (-cl-only\.yml|caplin\.yml|nimbus-unified\.yml) ]]
+}
+
+
 __i_haz_deposit_cli() {
   local var
+  local network
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ deposit-cli\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ deposit-cli\.yml ]]; then
     echo "Please edit the ${__env_file} file and make sure \":deposit-cli.yml\" is added to the \"CORE_FILES\" line"
     echo "For example, \"nano ${__env_file}\" will open the nano text editor with the \"${__env_file}\" file loaded."
     echo "Without it, this step cannot be run"
     echo
     var="NETWORK"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ "${__value}" = "mainnet" ]]; then
+    __get_value_from_env "${var}" "${__env_file}" "network"
+    if [[ "${network}" = "mainnet" ]]; then
       echo "WARNING: On Ethereum mainnet, best practice is to run key generation on an air-gapped live USB,"
       echo "such as Ubuntu Live or Tails."
       echo
@@ -5406,8 +5809,7 @@ __i_haz_ethdo() {
   local var
   local yn
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ ethdo\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ ethdo\.yml ]]; then
     echo "Please edit the ${__env_file} file and make sure \"ethdo.yml\" is added to the \"CUSTOM_FILES\" line"
     echo "For example, \"nano ${__env_file}\" will open the nano text editor with the \"${__env_file}\" file loaded."
     echo "Without it, this step cannot be run"
@@ -5432,15 +5834,15 @@ __i_haz_ethdo() {
 __i_haz_web3signer() {
   local var
   local yn
+  local web3signer
 
   var="WEB3SIGNER"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ ! "${__value}" = "true" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "web3signer"
+  if [[ ! "${web3signer}" = "true" ]]; then
     return 0
   fi
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ web3signer\.yml ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ web3signer\.yml ]]; then
     echo "WEB3SIGNER=true in ${__env_file}, but web3signer.yml is not in use"
     echo "Please edit the ${__env_file} file and make sure \":web3signer.yml\" is added to the \"CORE_FILES\" line"
     echo "For example, \"nano ${__env_file}\" will open the nano text editor with the \"${__env_file}\" file loaded."
@@ -5592,6 +5994,7 @@ __get_github_release() {
   local suffix=$2
   local dirname=$3
   local targetname=$4
+  local -a api_auth=()
 
 # curl, not wget: macOS does not ship wget. A minimal Debian or Ubuntu may lack curl, so install it
 # the way update() does.
@@ -5607,9 +6010,15 @@ __get_github_release() {
     fi
   fi
 
+# The unauthenticated API allows 60 requests an hour per IP, which a shared IP - a CI runner, CGNAT - can
+# use up. A GITHUB_TOKEN lifts that. It goes to api.github.com only, not to the asset download.
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    api_auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+  fi
+
   ${__as_owner} mkdir -p "${dirname}"
   if [[ "${targetname}" = "__untar__" ]]; then
-    curl -fsSL https://api.github.com/repos/"${repo}"/releases/latest | grep "browser_download_url.*${suffix}" \
+    curl -fsSL "${api_auth[@]}" https://api.github.com/repos/"${repo}"/releases/latest | grep "browser_download_url.*${suffix}" \
       | head -1 \
       | cut -d : -f 2,3 \
       | tr -d \" \
@@ -5619,7 +6028,7 @@ __get_github_release() {
   else
 # __as_owner is empty or "sudo -u owner", and has to split
 # shellcheck disable=SC2086
-    curl -fsSL https://api.github.com/repos/"${repo}"/releases/latest | grep "browser_download_url.*${suffix}" \
+    curl -fsSL "${api_auth[@]}" https://api.github.com/repos/"${repo}"/releases/latest | grep "browser_download_url.*${suffix}" \
       | head -1 \
       | cut -d : -f 2,3 \
       | tr -d \" \
@@ -5646,6 +6055,7 @@ keys() {
   local failed
   local exitstatus
   local yn
+  local cl_node
 
   if [[ "$#" -eq 0 || "$1" =~ (help|-h|--help) ]]; then
     __keys_usage
@@ -5661,8 +6071,7 @@ keys() {
     __prep-keyimport "$@"
     __docompose run --rm -e OWNER_UID="${owner_uid}" validator-keys import "${__keys_args}"
   elif [[ "${1:-}" = "create-prysm-wallet" ]]; then
-    __value="${COMPOSE_FILE}"
-    if [[ ! "${__value}" =~ (prysm\.yml|prysm-vc-only\.yml) ]]; then
+    if [[ ! "${COMPOSE_FILE}" =~ (prysm\.yml|prysm-vc-only\.yml) ]]; then
       echo "You do not appear to be using a Prysm validator. Aborting."
       exit 1
     fi
@@ -5819,8 +6228,8 @@ keys() {
     fi
   elif [[ "${1:-}" = "send-exit" ]]; then
     var="CL_NODE"
-    __get_value_from_env "${var}" "${__env_file}" "CL_NODE"
-    CL_NODE="${CL_NODE%%,*}"
+    __get_value_from_env "${var}" "${__env_file}" "cl_node"
+    cl_node="${cl_node%%,*}"
     network_name="$(__compose_network_name)"
     __ensure_vc_utils_image
     __dodocker run --rm \
@@ -5829,7 +6238,7 @@ keys() {
       --name send-exit \
       -v "$(pwd)/.eth/exit_messages:/exit_messages" \
       -v "/etc/localtime:/etc/localtime:ro" \
-      -e "CL_NODE=${CL_NODE}" \
+      -e "CL_NODE=${cl_node}" \
       --entrypoint "keymanager.sh" \
       vc-utils:local /var/lib/lighthouse/nonesuch.txt eth2 send-exit
   else
@@ -5908,12 +6317,11 @@ __adjust_grandine_permissions() {
   local datadir_owner
   local datadir_volume
 
-  __value="${COMPOSE_FILE}"
-  if [[ ! "${__value}" =~ grandine ]]; then
+  if [[ ! "${COMPOSE_FILE}" =~ grandine ]]; then
     return 0
   fi
 
-  if [[ "${__value}" =~ grandine-plugin ]]; then
+  if [[ "${COMPOSE_FILE}" =~ grandine-plugin ]]; then
     datadir_owner=10001
   else
     datadir_owner=10002
@@ -5953,13 +6361,14 @@ __write_eth_docker_version_metric() {
   local commit
   local var
   local textfile_dir
+  local value
 
   tag=$(grep -m1 "^This is ${__project_name} v" README.md 2>/dev/null | sed -E "s/^This is ${__project_name} //") || tag=""
   commit=$(${__as_owner} git rev-parse --short HEAD 2>/dev/null) || commit=""
 
   var=NODE_EXPORTER_COLLECTOR_MOUNT_PATH
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  textfile_dir="${__value:-./prometheus/node-exporter-text}"
+  __get_value_from_env "${var}" "${__env_file}" "value"
+  textfile_dir="${value:-./prometheus/node-exporter-text}"
 
   ${__as_owner} mkdir -p "${textfile_dir}"
   {
@@ -5980,10 +6389,11 @@ __write_eth_docker_version_metric() {
 # start so toggling ALLOY_FILTER_BY_PROJECT_NAME takes effect on the next up.
 __set_alloy_project_name() {
   local var
+  local value
 
   var=ALLOY_FILTER_BY_PROJECT_NAME
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "true" ]]; then
+  __get_value_from_env "${var}" "${__env_file}" "value"
+  if [[ "${value}" = "true" ]]; then
     ALLOY_PROJECT_NAME=$(__compose_config_project_name) || ALLOY_PROJECT_NAME=""
   else
     ALLOY_PROJECT_NAME=""
@@ -6089,6 +6499,7 @@ __query_network() {
   local -a choices=()
   local num_items
   local menu_height
+  local prev_network
 
   __write_vars+=("NETWORK")
 
@@ -6104,7 +6515,7 @@ __query_network() {
   menu_height=$(( 8 + num_items ))
 
   var="NETWORK"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
+  __get_value_from_env "${var}" "${__env_file}" "prev_network"
   NETWORK=$(whiptail --notags --title "Select Network" --menu \
     "Which network do you want to run on?" "${menu_height}" 65 "${num_items}" \
     "${choices[@]}" 3>&1 1>&2 2>&3)
@@ -6133,8 +6544,7 @@ screen.\n\nCustom testnets only work with a URL to fetch their configuration fro
       done
       ;;
   esac
-# shellcheck disable=SC2154
-  if [[ ! "${NETWORK}" = "${__value}" ]]; then
+  if [[ ! "${NETWORK}" = "${prev_network}" ]]; then
     __network_change=1
   else
     __network_change=0
@@ -6261,6 +6671,7 @@ __query_validator_client() {
       choices+=("lodestar-vc-only.yml" "Lodestar validator client")
       choices+=("nimbus-vc-only.yml" "Nimbus validator client")
       choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
+      choices+=("grandine-vc-only.yml" "Grandine validator client")
     fi
   elif [[ "${__deployment}" = "rocket" ]]; then
     if [[ "${arch}" =~ (aarch64|arm64) ]]; then
@@ -6276,6 +6687,7 @@ __query_validator_client() {
       choices+=("lodestar-vc-only.yml" "Lodestar validator client")
       choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
       choices+=("nimbus-vc-only.yml" "Nimbus validator client")
+      choices+=("grandine-vc-only.yml" "Grandine validator client")
     fi
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
@@ -6292,6 +6704,7 @@ __query_validator_client() {
     choices+=("lodestar-vc-only.yml" "Lodestar validator client")
     choices+=("nimbus-vc-only.yml" "Nimbus validator client")
     choices+=("prysm-vc-only.yml" "Prysm validator client")
+    choices+=("grandine-vc-only.yml" "Grandine validator client")
   fi
 
   num_items=$(( ${#choices[@]} / 2 ))
@@ -6391,9 +6804,11 @@ __query_consensus_client() {
       choices+=("lodestar.yml" "Lodestar (Zig/TypeScript) - consensus and validator client")
       choices+=("nimbus.yml" "Nimbus (Nim) - consensus and validator client")
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
+      choices+=("grandine.yml" "Grandine (Rust) - consensus and validator client")
       choices+=("teku.yml" "Teku (Java) - consensus and validator client")
       choices+=("prysm.yml" "Prysm (Go) - consensus and validator client")
       choices+=("lighthouse.yml" "Lighthouse (Rust) - consensus and validator client")
+      choices+=("caplin.yml" "Caplin (Go) - Erigon's built-in CL")
     fi
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lodestar.yml" "Lodestar (Zig/TypeScript) - consensus and validator client")
@@ -6401,7 +6816,7 @@ __query_consensus_client() {
     if [[ "${NETWORK}" != "mainnet" ]]; then
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
     fi
-    choices+=("grandine-allin1.yml" "Grandine (Rust) - consensus with built-in validator client")
+    choices+=("grandine.yml" "Grandine (Rust) - consensus and validator client")
     choices+=("teku.yml" "Teku (Java) - consensus and validator client")
     choices+=("prysm.yml" "Prysm (Go) - consensus and validator client")
     choices+=("lighthouse.yml" "Lighthouse (Rust) - consensus and validator client")
@@ -6424,7 +6839,7 @@ __query_consensus_client() {
     if [[ "${NETWORK}" != "mainnet" ]]; then
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
     fi
-    choices+=("grandine-allin1.yml" "Grandine (Rust) - consensus with built-in validator client")
+    choices+=("grandine.yml" "Grandine (Rust) - consensus and validator client")
     choices+=("teku.yml" "Teku (Java) - consensus and validator client")
     choices+=("prysm.yml" "Prysm (Go) - consensus and validator client")
     choices+=("lighthouse.yml" "Lighthouse (Rust) - consensus and validator client")
@@ -6499,9 +6914,11 @@ __query_consensus_only_client() {
       choices+=("lodestar-cl-only.yml" "Lodestar (Zig/TypeScript) - consensus client")
       choices+=("nimbus-cl-only.yml" "Nimbus (Nim) - consensus client")
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
+      choices+=("grandine-cl-only.yml" "Grandine (Rust) - consensus client")
       choices+=("teku-cl-only.yml" "Teku (Java) - consensus client")
       choices+=("prysm-cl-only.yml" "Prysm (Go) - consensus client")
       choices+=("lighthouse-cl-only.yml" "Lighthouse (Rust) - consensus client")
+      choices+=("caplin.yml" "Caplin (Go) - Erigon's built-in CL")
     fi
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lodestar-cl-only.yml" "Lodestar (Zig/TypeScript) - consensus client")
@@ -6638,13 +7055,6 @@ __query_execution_client() {
   if [[ "${NETWORK}" = "gnosis" ]]; then
     choices+=("nethermind.yml" "Nethermind (.NET)")
     choices+=("erigon.yml" "Erigon (Go)")
-  elif [[ "${NETWORK}" = "ephemery" ]]; then
-    if [[ "${arch}" =~ riscv64 ]]; then
-      choices+=("geth.yml" "Geth (Go)")
-    else
-      choices+=("geth.yml" "Geth (Go)")
-      choices+=("besu.yml" "Besu (Java)")
-    fi
   elif [[ "${arch}" =~ (aarch64|arm64) ]] ; then
     choices+=("ethrex.yml" "Ethrex (Rust)")
     choices+=("reth.yml" "Reth (Rust)")
@@ -6736,16 +7146,32 @@ __query_4444() {
     return
   fi
 
+  # The least history the client offers
+  local recent=""
+  local recent_label=""
+  case "${EXECUTION_CLIENT}" in
+    ethrex.yml)
+      ;;
+    besu.yml)
+      recent="rolling-expiry"
+      recent_label="Rolling expiry, keeps ~5 months (experimental)"
+      ;;
+    *)
+      recent="rolling-expiry"
+      recent_label="Rolling expiry, keeps ~5 months"
+      ;;
+  esac
+
   # ssv should have pre-merge followed by rolling and full; rpc should have full and archive followed by pre-merge and rolling
   # All others in order of more disk space used
-  if [[ ! "${__deployment}" =~ ^(rpc|.*ssv)$ && ! "${EXECUTION_CLIENT}" =~ ^(ethrex\.yml|geth\.yml)$ ]]; then
-    choices+=("rolling-expiry" "Rolling expiry")
+  if [[ ! "${__deployment}" =~ ^(rpc|.*ssv)$ && -n "${recent}" ]]; then
+    choices+=("${recent}" "${recent_label}")
   fi
   if [[ "${__deployment}" != "rpc" ]]; then
     choices+=("pre-merge-expiry" "Pre-merge expiry")
   fi
-  if [[ "${__deployment}" =~ ^(.*ssv)$ && ! "${EXECUTION_CLIENT}" =~ ^(ethrex\.yml|geth\.yml)$ ]]; then
-    choices+=("rolling-expiry" "Rolling expiry")
+  if [[ "${__deployment}" =~ ^(.*ssv)$ && -n "${recent}" ]]; then
+    choices+=("${recent}" "${recent_label}")
   fi
   choices+=("full" "Full node without expiry, 4TB disk or more")
   if [[ "${__deployment}" = "rpc" ]]; then
@@ -6753,8 +7179,8 @@ __query_4444() {
       choices+=("archive" "Archive node, 4TB disk or more")
     fi
     choices+=("pre-merge-expiry" "Pre-merge expiry")
-    if [[ ! "${EXECUTION_CLIENT}" =~ ^(ethrex\.yml|geth\.yml)$ ]]; then
-      choices+=("rolling-expiry" "Rolling expiry")
+    if [[ -n "${recent}" ]]; then
+      choices+=("${recent}" "${recent_label}")
     fi
   fi
 
@@ -6784,6 +7210,9 @@ __query_reth_snapshot() {
 
 __query_web3signer() {
   if [[ "${__minty_fresh}" -eq 0 ]]; then  # Do not force a key migration, only query on fresh install
+    if [[ "${COMPOSE_FILE}" =~ web3signer\.yml ]]; then
+      CORE_FILES+=":web3signer.yml"
+    fi
     return
   fi
 
@@ -6812,8 +7241,10 @@ __query_grafana() {
 
 
 __configure_grafana_ufw() {
+  local var
   local node_exporter_port
   local ufw_status
+  local value
 
   if [[ "${__cannot_sudo}" -eq 1 ]]; then
     return
@@ -6832,8 +7263,8 @@ __configure_grafana_ufw() {
   fi
 
   var=NODE_EXPORTER_PORT
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  node_exporter_port="${__value:-9199}"
+  __get_value_from_env "${var}" "${__env_file}" "value"
+  node_exporter_port="${value:-9199}"
 
   if [[ "${ufw_status}" == *"${node_exporter_port}/tcp"*"ALLOW"*"172.16.0.0/12"* ]] &&
      [[ "${ufw_status}" == *"${node_exporter_port}/tcp"*"ALLOW"*"192.168.0.0/16"* ]]; then
@@ -7023,7 +7454,7 @@ screen.\n\nThe client will not start successfully until a valid ETH rewards addr
 }
 
 
-# Adjust as builder URLs for Hoodi and Mainnet are published
+# Adjust as builder URLs for Mainnet are published
 __query_epbs() {
   local var
   local selected
@@ -7037,17 +7468,18 @@ __query_epbs() {
   local default
   local message_mandatory=""
   local aestus_default="ON"
-  local agnostic_default="ON"
-  local bloxroute_default="ON"
+  local bombora_default="ON"
   local flashbots_default="ON"
   local titan_global_default="ON"
   local titan_regional_default="ON"
   local ultrasound_default="ON"
   local ultrasound_filtered_default="ON"
+  local nflaig_default="ON"
+  local pk910_default="ON"
+  local prev_epbs_builders
 
   __write_vars+=("EPBS_BUILDERS")
   __write_vars+=("EPBS_BUILDER_URLS")
-
 
   if [[ ! "${__deployment}" =~ (node|validator|rocket|ssv|lido_) ]]; then  # No VC
     EPBS_BUILDERS="false"
@@ -7055,54 +7487,45 @@ __query_epbs() {
     return 0
   fi
 
-  if [[ "${__deployment}" = "ssv" ]]; then  # Don't give the user a choice and configure all builders that SSV knows about
+  if [[ "${__deployment}" = "ssv" ]]; then  # Don't give the user a choice and configure all builders on the network
     EPBS_BUILDERS="true"
     EPBS_BUILDER_URLS=""
     case "${NETWORK}" in
       hoodi)
-#        EPBS_BUILDER_URLS='"
-#https://hoodi.aestus.live,
-#https://boost-relay-hoodi.flashbots.net,
-#https://hoodi.titanrelay.xyz,
-#https://relay-hoodi.ultrasound.money
-#"'
-        ;;
-      mainnet)
-#        EPBS_BUILDER_URLS='"
-#https://aestus.live,
-#https://agnostic-relay.net,
-#https://bloxroute.regulated.blxrbdn.com,
-#https://boost-relay.flashbots.net,
-#https://global.titanrelay.xyz,
-#https://relay.ultrasound.money
-#"'
+        EPBS_BUILDER_URLS='"
+https://hoodi.aestus.live,
+https://hoodi.bombora.network,
+https://boost-relay-hoodi.flashbots.net,
+https://builder-hoodi.nflaig.dev,
+https://hoodi.titanrelay.xyz,
+https://relay-hoodi.ultrasound.money,
+https://builder-hoodi.pk910.de
+"'
         ;;
     esac
-    __final_msg+="\nYou are configured to get ePBS block building bids via P2P."
-    if [[ -z "${EPBS_BUILDER_URLS}" ]]; then
-      __final_msg+="\nIf you also want direct bids, please set \"EPBS_BUILDER_URLS\" in \"${__env_file}\""
-    else
-      echo "Your ePBS builder(s): ${EPBS_BUILDER_URLS}"
-      __final_msg+="\nYou are also configured to get block building bids directly from builder(s)."
-    fi
+    __final_msg+="\nSSV always gets ePBS block building bids via P2P."
+    case "${SSV_CLIENT}" in
+      ssv.yml)
+        __final_msg+="\nIf you also want direct bids, please set builder URLs in \"./ssv-config/config.yaml\""
+        ;;
+      anchor.yml)
+        __final_msg+="\nEth Docker cannot configure direct builder URLs for Anchor yet."
+        ;;
+    esac
     return 0
   fi
 
   var="EPBS_BUILDERS"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
+  __get_value_from_env "${var}" "${__env_file}" "prev_epbs_builders"
   var="EPBS_BUILDER_URLS"
   __get_value_from_env "${var}" "${__env_file}" "${var}"
 
-# Plataberget has titanrelay and ultrasound live. Rest placeholders and tbd
-  if [[ "${__value}" = "true" && "${__network_change}" -eq 0 ]]; then  #  EPBS was already configured, default disable anything the user hadn't chosen previously
+  if [[ "${prev_epbs_builders}" = "true" && "${__network_change}" -eq 0 ]]; then  #  EPBS was already configured, default disable anything the user hadn't chosen previously
     if [[ ! "${EPBS_BUILDER_URLS}" =~ aestus ]]; then
       aestus_default="OFF"
     fi
-    if [[ ! "${EPBS_BUILDER_URLS}" =~ agnostic ]]; then
-      agnostic_default="OFF"
-    fi
-    if [[ ! "${EPBS_BUILDER_URLS}" =~ bloxroute ]]; then
-      bloxroute_default="OFF"
+    if [[ ! "${EPBS_BUILDER_URLS}" =~ bombora ]]; then
+      bombora_default="OFF"
     fi
     if [[ ! "${EPBS_BUILDER_URLS}" =~ flashbots ]]; then
       flashbots_default="OFF"
@@ -7119,6 +7542,12 @@ __query_epbs() {
     if [[ ! "${EPBS_BUILDER_URLS}" =~ relay-filtered.*\.ultrasound ]]; then
       ultrasound_filtered_default="OFF"
     fi
+    if [[ ! "${EPBS_BUILDER_URLS}" =~ nflaig ]]; then
+      nflaig_default="OFF"
+    fi
+    if [[ ! "${EPBS_BUILDER_URLS}" =~ pk910 ]]; then
+      pk910_default="OFF"
+    fi
   fi
 
   if [[ "${__deployment}" =~ lido_ ]]; then
@@ -7127,9 +7556,9 @@ __query_epbs() {
       mainnet)
 #        builders=(
 #          ['Aestus']="https://aestus.live"
-#          ['Agnostic']="https://agnostic-relay.net"
-#          ['bloXroute']="https://bloxroute.regulated.blxrbdn.com"
+#          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
+#          ['nflaig']="https://builder.nflaig.dev"
 #          ['Ultra Sound']="https://relay.ultrasound.money"
 #          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
 #        )
@@ -7138,10 +7567,10 @@ __query_epbs() {
 #          ['Titan Regional']='https://regional.titanrelay.xyz'
 #        )
 #        choices=(
-#          "Aestus" "(unfiltered)" "${aestus_default}"
-#          "Agnostic" "(unfiltered)" "${agnostic_default}"
-#          "bloXroute" "" "${bloxroute_default}"
+#          "Aestus" "" "${aestus_default}"
+#          "Bombora" "" "${bombora_default}"
 #          "Flashbots" "" "${flashbots_default}"
+#          "nflaig" "" "${nflaig_default}"
 #          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
 #          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
 #          "Titan Global" "(optional, unfiltered)" "${titan_global_default}"
@@ -7150,20 +7579,24 @@ __query_epbs() {
 #        message_mandatory="mandatory "
         ;;
       hoodi)
-#        builders=(
-#          ['Aestus']="https://hoodi.aestus.live"
-#          ['Flashbots']="https://boost-relay-hoodi.flashbots.net"
-#          ['Titan']="https://hoodi.titanrelay.xyz"
-#          ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
-#          ['Ultra Sound Filtered']="https://relay-filtered-hoodi.ultrasound.money"
-#        )
-#        choices=(
-#          "Aestus" "(unfiltered)" "${aestus_default}"
-#          "Flashbots" "" "${flashbots_default}"
-#          "Titan" "(unfiltered)" "${titan_global_default}"
-#          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-#          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-#        )
+        builders=(
+          ['Aestus']="https://hoodi.aestus.live"
+          ['Bombora']="https://hoodi.bombora.network"
+          ['Flashbots']="https://boost-relay-hoodi.flashbots.net"
+          ['nflaig']="https://builder-hoodi.nflaig.dev"
+          ['Titan']="https://hoodi.titanrelay.xyz"
+          ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
+          ['pk910']="https://builder-hoodi.pk910.de"
+        )
+        choices=(
+          "Aestus" "(unfiltered)" "${aestus_default}"
+          "Bombora" "(unfiltered)" "${bombora_default}"
+          "Flashbots" "(unfiltered)" "${flashbots_default}"
+          "nflaig" "(unfiltered)" "${nflaig_default}"
+          "Titan" "(unfiltered)" "${titan_global_default}"
+          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
+          "pk910" "(unfiltered)" "${pk910_default}"
+        )
         ;;
       *)
         echo "No builder URLs configured for ${NETWORK}"
@@ -7175,13 +7608,13 @@ __query_epbs() {
         ;;
     esac
 # Don't carry builder URLs across networks
-# Remove this as mainnet and hoodi gain choices()
+# Remove this as mainnet gains choices()
     if [[ "${__network_change}" -eq 1 ]]; then
       EPBS_BUILDER_URLS=""
     fi
   else  # Not lido_ deployment
     message="Do you want to use ePBS Builders?"
-    if [[ "${MEV_BOOST}" = "false" && "${__value}" = "false" ]]; then
+    if [[ "${MEV_BOOST}" = "false" && "${prev_epbs_builders}" = "false" ]]; then
       default="--defaultno"
     else
       default=""
@@ -7217,44 +7650,52 @@ __query_epbs() {
         ;;
       sepolia)
         builders=(
+          ['Bombora']="https://sepolia.bombora.workers.dev"
+          ['nflaig']="https://builder-sepolia.nflaig.dev"
           ['Titan']="https://sepolia.titanrelay.xyz"
         )
         choices=(
+          "Bombora" "(unfiltered)" "${bombora_default}"
+          "nflaig" "(unfiltered)" "${nflaig_default}"
           "Titan" "(unfiltered)" "${titan_global_default}"
         )
         ;;
       hoodi)
-#        builders=(
-#          ['Aestus']="https://hoodi.aestus.live"
-#          ['Flashbots']="https://boost-relay-hoodi.flashbots.net"
-#          ['Titan']="https://hoodi.titanrelay.xyz"
-#          ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
-#          ['Ultra Sound Filtered']="https://relay-filtered-hoodi.ultrasound.money"
-#        )
-#        choices=(
-#          "Aestus" "(unfiltered)" "${aestus_default}"
-#          "Flashbots" "" "${flashbots_default}"
-#          "Titan" "(unfiltered)" "${titan_global_default}"
-#          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-#          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-#        )
+        builders=(
+          ['Aestus']="https://hoodi.aestus.live"
+          ['Bombora']="https://hoodi.bombora.network"
+          ['Flashbots']="https://boost-relay-hoodi.flashbots.net"
+          ['nflaig']="https://builder-hoodi.nflaig.dev"
+          ['Titan']="https://hoodi.titanrelay.xyz"
+          ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
+          ['pk910']="https://builder-hoodi.pk910.de"
+        )
+        choices=(
+          "Aestus" "(unfiltered)" "${aestus_default}"
+          "Bombora" "(unfiltered)" "${bombora_default}"
+          "Flashbots" "(unfiltered)" "${flashbots_default}"
+          "nflaig" "(unfiltered)" "${nflaig_default}"
+          "Titan" "(unfiltered)" "${titan_global_default}"
+          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
+          "pk910" "(unfiltered)" "${pk910_default}"
+        )
         ;;
       mainnet)
 #        builders=(
 #          ['Aestus']="https://aestus.live"
-#          ['Agnostic']="https://agnostic-relay.net"
-#          ['bloXroute']="https://bloxroute.regulated.blxrbdn.com"
+#          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
+#          ['nflaig']="https://builder.nflaig.dev"
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
 #          ['Ultra Sound']="https://relay.ultrasound.money"
 #          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
 #        )
 #        choices=(
-#          "Aestus" "(unfiltered)" "${aestus_default}"
-#          "Agnostic" "(unfiltered)" "${agnostic_default}"
-#          "bloXroute" "" "${bloxroute_default}"
+#          "Aestus" "" "${aestus_default}"
+#          "Bombora" "" "${bombora_default}"
 #          "Flashbots" "" "${flashbots_default}"
+#          "nflaig" "(unfiltered)" "${nflaig_default}"
 #          "Titan Global" "(unfiltered)" "${titan_global_default}"
 #          "Titan Regional" "" "${titan_regional_default}"
 #          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
@@ -7264,7 +7705,7 @@ __query_epbs() {
     esac
 
 # No builder URLs known yet
-    if [[ "${NETWORK}" =~ ^(mainnet|hoodi)$ && "${__network_change}" -eq 1 ]]; then
+    if [[ "${NETWORK}" = "mainnet" && "${__network_change}" -eq 1 ]]; then
       EPBS_BUILDER_URLS=""
     fi
   fi
@@ -7338,11 +7779,13 @@ __query_mev() {
   local titan_regional_default="ON"
   local ultrasound_default="ON"
   local ultrasound_filtered_default="ON"
+  local prev_mev_boost
+  local prev_mev_relays
 
   __write_vars+=("MEV_BOOST" "MEV_RELAYS")
 
 # Adjust RIGHT after each network's Glamsterdam HF
-  if [[ ! "${NETWORK}" =~ ^(mainnet|hoodi|sepolia)$ ]]; then
+  if [[ ! "${NETWORK}" =~ ^(mainnet|hoodi)$ ]]; then
     MEV_BOOST="false"
     MEV_RELAYS=""
     return 0
@@ -7386,33 +7829,33 @@ https://0xa1559ace749633b997cb3fdacffb890aeebdb0f5a3b6aaa7eeeaf1a38af0a8fe88b9e4
   fi
 
   var="MEV_BOOST"
-  __get_value_from_env "${var}" "${__env_file}" "__value"
-  if [[ "${__value}" = "true" && "${__network_change}" -eq 0 ]]; then  # MEV_BOOST=true was already configured, default disable anything the user hadn't chosen previously
+  __get_value_from_env "${var}" "${__env_file}" "prev_mev_boost"
+  if [[ "${prev_mev_boost}" = "true" && "${__network_change}" -eq 0 ]]; then  # MEV_BOOST=true was already configured, default disable anything the user hadn't chosen previously
     var="MEV_RELAYS"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
+    __get_value_from_env "${var}" "${__env_file}" "prev_mev_relays"
 
-    if [[ ! "${__value}" =~ aestus ]]; then
+    if [[ ! "${prev_mev_relays}" =~ aestus ]]; then
       aestus_default="OFF"
     fi
-    if [[ ! "${__value}" =~ agnostic ]]; then
+    if [[ ! "${prev_mev_relays}" =~ agnostic ]]; then
       agnostic_default="OFF"
     fi
-    if [[ ! "${__value}" =~ bloxroute ]]; then
+    if [[ ! "${prev_mev_relays}" =~ bloxroute ]]; then
       bloxroute_default="OFF"
     fi
-    if [[ ! "${__value}" =~ flashbots ]]; then
+    if [[ ! "${prev_mev_relays}" =~ flashbots ]]; then
       flashbots_default="OFF"
     fi
-    if [[ ! "${__value}" =~ (hoodi\.titanrelay|global\.titanrelay) ]]; then
+    if [[ ! "${prev_mev_relays}" =~ (hoodi\.titanrelay|global\.titanrelay) ]]; then
       titan_global_default="OFF"
     fi
-    if [[ ! "${__value}" =~ regional\.titanrelay ]]; then
+    if [[ ! "${prev_mev_relays}" =~ regional\.titanrelay ]]; then
       titan_regional_default="OFF"
     fi
-    if [[ ! "${__value}" =~ (relay\.ultrasound|relay-hoodi\.ultrasound) ]]; then
+    if [[ ! "${prev_mev_relays}" =~ (relay\.ultrasound|relay-hoodi\.ultrasound) ]]; then
       ultrasound_default="OFF"
     fi
-    if [[ ! "${__value}" =~ relay-filtered.*\.ultrasound ]]; then
+    if [[ ! "${prev_mev_relays}" =~ relay-filtered.*\.ultrasound ]]; then
       ultrasound_filtered_default="OFF"
     fi
   fi
@@ -7486,14 +7929,6 @@ https://0xa1559ace749633b997cb3fdacffb890aeebdb0f5a3b6aaa7eeeaf1a38af0a8fe88b9e4
     fi
 
     case "${NETWORK}" in
-      sepolia)
-        relays=(
-          ['Flashbots']="https://0x845bd072b7cd566f02faeb0a4033ce9399e42839ced64e8b2adcfc859ed1e8e1a5a293336a49feac6d9a5edb779be53a@boost-relay-sepolia.flashbots.net"
-        )
-        choices=(
-          "Flashbots" "" "${flashbots_default}"
-        )
-        ;;
       hoodi)
         relays=(
           ['Aestus']="https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae87129945ec206ec2dc16933f31d983f8225772b6@hoodi.aestus.live"
@@ -7583,6 +8018,7 @@ __query_epbs_factor() {
   local down_speed
   local up_speed
   local max_blobs
+  local exitstatus
 
   var="EPBS_BUILD_FACTOR"
   __get_value_from_env "${var}" "${__env_file}" "${var}"
@@ -7693,7 +8129,7 @@ __lido_oracle_allowlist() {
 
   case "${1:-${NETWORK}}" in
     mainnet)
-      allowlist='["0x73181107c8D9ED4ce0bbeF7A0b4ccf3320C41d12","0x4118DAD7f348A4063bD15786c299De2f3B1333F3","0x404335BcE530400a5814375E7Ec1FB55fAff3eA2","0x8dB977C13CAA938BC58464bFD622DF0570564b78","0x007DE4a5F7bc37E2F26c0cb2E8A95006EE9B89b5","0xc79F702202E3A6B0B6310B537E786B9ACAA19BAf","0x61c91ECd902EB56e314bB2D5c5C07785444Ea1c8","0xe57B3792aDCc5da47EF4fF588883F0ee0c9835C9","0x042a9e5acCfa17e28300F1b5967f20891E973922","0x5595033F304217aFDB8ffB35E42C22B72184730b","0x82A821E8a2585D1AC8f346BE7Da6995490d21Ca6","0x7abC999C7E1f22a7E12b2A1024bC17676FE18b4b","0x5416CAAb6f37BF81cb2dc7ce0a363AfB9DD92d57","0x565F04cB319EC2295E1fcbBbe5F708687FFcCE75","0x4D3aD7E8e591d389B612Fc063f53837E284d3F86","0x375ABa35EA2011Af97b51bd395494C827d1C39BD","0xC10258969442c7957351A0ddc8194D2685B2a2c2","0x2aE828F10DfeE5b4c42f6E61D3d30033D4520753"]'
+      allowlist='["0x5595033F304217aFDB8ffB35E42C22B72184730b","0x82A821E8a2585D1AC8f346BE7Da6995490d21Ca6","0x7abC999C7E1f22a7E12b2A1024bC17676FE18b4b","0x5416CAAb6f37BF81cb2dc7ce0a363AfB9DD92d57","0x565F04cB319EC2295E1fcbBbe5F708687FFcCE75","0x4D3aD7E8e591d389B612Fc063f53837E284d3F86","0x375ABa35EA2011Af97b51bd395494C827d1C39BD","0xC10258969442c7957351A0ddc8194D2685B2a2c2","0x2aE828F10DfeE5b4c42f6E61D3d30033D4520753","0x3f0dAF0066533bE244dBeF17fDD21fb1F24F41e0","0x0194Ab59A22b6787ef7529954142B269824551d2"]'
       ;;
     hoodi)
       allowlist='["0xcA80ee7313A315879f326105134F938676Cfd7a9","0xAe13D937a042aeD48Eb67EFa935972b188578977","0xe9FCd8c6CA10414E1955a8366Ea72eD1BbAFC3Bf","0x3E32F6E0E9A2f55eF6Ee4075bb249c8E88a42A15","0x6070B31816E11A8b222Fa232266FFdDC02bED02b","0xcad8AeeEd49158E20F8429B28520541cFa2C27b1","0x049B1d2F7578Bb56F9B75fcE6a3ee5C40551e694","0xEDF5163607997899B91BEBD4feb1d5D78c896b57","0xBD9d87c5CAD402447408665E36b1e550a84E746B","0xad4C09E3cc0bCE7FF70bb23f624Cc9dE86eba556"]'
@@ -8015,17 +8451,14 @@ __handle_error() {
 
 
 __check_legacy() {
-  local var
   local client
 
-  __value="${COMPOSE_FILE}"
-
-if [[ "${__value}" =~ -allin1\.yml && ! "${__value}" =~ (grandine-allin1\.yml|grandine-plugin-allin1\.yml) ]]; then # Warn re Grandine once VC
-    if [[ "${__value}" =~ teku-allin1\.yml ]]; then
+  if [[ "${COMPOSE_FILE}" =~ -allin1\.yml ]]; then
+    if [[ "${COMPOSE_FILE}" =~ teku-allin1\.yml ]]; then
       client="Teku"
-    elif [[ "${__value}" =~ nimbus-allin1\.yml ]]; then
+    elif [[ "${COMPOSE_FILE}" =~ nimbus-allin1\.yml ]]; then
       client="Nimbus"
-    elif [[ "${__value}" =~ (grandine-allin1\.yml|grandine-plugin-allin1\.yml) ]]; then
+    elif [[ "${COMPOSE_FILE}" =~ grandine-(plugin-)?allin1\.yml ]]; then
       client="Grandine"
     else
       client="Mystery"
@@ -8215,7 +8648,7 @@ __config_lido_ssv() {
 # Interactive configuration of a Lido SimpleDVT Obol node, with CL, EL and Obol Charon
 __config_lido_obol() {
   local cluster_lock_is_valid
-  local obol_prom_remote_token
+  local cluster_definition_is_valid
 
   __write_vars+=("VE_LOCATOR_ADDRESS" "VE_ORACLE_ADDRESSES_ALLOWLIST" "VE_STAKING_MODULE_ID" "LIDO_DV_EXIT_EXIT_EPOCH" \
     "VE_OPERATOR_ID" "OBOL_CLUSTER_NAME" "OBOL_CLUSTER_PEER" "OBOL_CHARON_REMOTE_LOKI_ADDRESSES" "ENABLE_DIST_ATTESTATION_AGGR" \
@@ -8419,13 +8852,14 @@ config() {
 version() {
   local var
   local w3s_exec=""
+  local w3s_docker_tag
+  local w3s_dockerfile
 
   grep "^This is ${__project_name} v" README.md
   echo
-  __value="${COMPOSE_FILE}"
 
   # CL versions
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *lighthouse.yml*|*lighthouse-cl-only*)
       __docompose exec consensus lighthouse --version
       echo
@@ -8460,10 +8894,14 @@ version() {
       __docompose exec consensus grandine --version
       echo
       ;;
+    *ethlambda-cl-only*)
+      __docompose exec consensus ethlambda --version
+      echo
+      ;;
   esac
 
   # EL versions
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *geth.yml*)
       __docompose exec execution geth version
       echo
@@ -8493,10 +8931,14 @@ version() {
       __docompose exec execution ethrex --version
       echo
       ;;
+    *xone.yml*)
+      __docompose exec execution xone version
+      echo
+      ;;
   esac
 
   # VC versions
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *lighthouse-vc-only*)
       __docompose exec validator lighthouse --version
       echo
@@ -8528,7 +8970,7 @@ version() {
   esac
 
   # DVT versions
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *lido-obol.yml*)
       __docompose exec charon charon version
       echo
@@ -8538,19 +8980,19 @@ version() {
       echo
       ;;
     *anchor.yml*)
-      __docompose exec anchor anchor node --version
+      __docompose exec anchor anchor --version
       echo
       ;;
   esac
 
   # Web3signer version
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *web3signer.yml*)
       var=W3S_DOCKER_TAG
-      __get_value_from_env "${var}" "${__env_file}" "${var}"
+      __get_value_from_env "${var}" "${__env_file}" "w3s_docker_tag"
       var=W3S_DOCKERFILE
-      __get_value_from_env "${var}" "${__env_file}" "${var}"
-      if [[ "${W3S_DOCKERFILE}" = "Dockerfile.binary" && "${W3S_DOCKER_TAG}" =~ distroless ]]; then
+      __get_value_from_env "${var}" "${__env_file}" "w3s_dockerfile"
+      if [[ "${w3s_dockerfile}" = "Dockerfile.binary" && "${w3s_docker_tag}" =~ distroless ]]; then
         w3s_exec="java -cp /opt/web3signer/lib/* tech.pegasys.web3signer.Web3SignerApp"
       else
         w3s_exec="/opt/web3signer/bin/web3signer"
@@ -8564,7 +9006,7 @@ version() {
   esac
 
   # PBS versions
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *mev-boost.yml*)
       __docompose exec mev-boost /app/mev-boost -version
       echo
@@ -8576,15 +9018,19 @@ version() {
   esac
 
   # RPC proxy version
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *nimbus-vp.yml*)
       __docompose exec rpc-proxy nimbus_verified_proxy --version
+      echo
+      ;;
+    *erpc.yml*)
+      __docompose exec rpc-proxy erpc-server --version
       echo
       ;;
   esac
 
   # Grafana version
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *grafana.yml*)
       echo -n "Grafana "
       __docompose exec grafana /run.sh -v
@@ -8593,7 +9039,7 @@ version() {
   esac
 
   # Traefik version
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *traefik-*.yml*)
       echo "Traefik"
       __docompose exec traefik traefik version
@@ -8602,7 +9048,7 @@ version() {
   esac
 
   # Contributoor version
-  case "${__value}" in
+  case "${COMPOSE_FILE}" in
     *contributoor.yml*)
       echo -n "Contributoor "
       __docompose exec contributoor sentry --release
@@ -8625,9 +9071,55 @@ __get_compose_file() {
 }
 
 
+# Two VCs in one stack can load the same keys twice. Stop the stack and refuse to continue.
+__check_double_vc() {
+  local file
+  local vcs=" "
+  local count=0
+  local files
+  local env_ver
+
+  __get_value_from_env "ENV_VERSION" "${__env_file}" "env_ver"
+  IFS=':' read -r -a files <<< "${COMPOSE_FILE}"
+  for file in "${files[@]}"; do
+    # grafana-vc-only.yml is the pre-77 name of grafana-for-vc.yml, not a VC; a .env keeps it until "update"
+    if [[ "${file}" = "grafana-vc-only.yml" || "${vcs}" = *" ${file} "* ]]; then
+      continue
+    fi
+    # Remove after Glamsterdam
+    # Before 79, grandine-plugin.yml had no VC; "update" renames it to grandine-plugin-cl-only.yml
+    if [[ "${file}" = "grandine-plugin.yml" && ( ! "${env_ver}" =~ ^[0-9]+$ || "${env_ver}" -lt 79 ) ]]; then
+      continue
+    fi
+    if [[ "${file}" =~ ^(prysm|lighthouse|teku|nimbus|lodestar|grandine|grandine-plugin)\.yml$|-allin1\.yml$|-vc-only\.yml$ ]]; then
+      vcs+="${file} "
+      count=$(( count + 1 ))
+    fi
+  done
+
+  if [[ "${count}" -lt 2 ]]; then
+    return 0
+  fi
+
+  echo
+  echo "DANGER: ${count} validator clients are configured in ${__env_file}:${vcs}"
+  echo "Two VCs running in the same stack risk loading the keys twice, which would lead to slashing."
+  echo "Fix this URGENTLY. One VC per stack, and keys loaded into exactly one place, the VC or Web3signer."
+  echo "Run \"${__me} config\", or edit CORE_FILES and CUSTOM_FILES in ${__env_file}."
+  echo
+  echo "Stopping the stack."
+  if ! __docompose down --remove-orphans; then
+    echo "Could not stop the stack. Stop it by hand with \"${__compose_exe} down\", then fix ${__env_file}."
+  fi
+  exit 1
+}
+
+
 # env file exists, and if version passed, is minimum version
 __verify_env_file() {
   local var
+  local min_version
+  local env_version
 
   if [[ ! -f "${__env_file}" ]]; then
     echo "Error: ${__env_file} not found. Please run \"${__me} config\" first to create it."
@@ -8636,10 +9128,10 @@ __verify_env_file() {
 
   if [[ "${1:-}" = "--enforce-min" ]]; then
     var=ENV_VERSION
-    __get_value_from_env "${var}" "./default.env" "${var}"
-    __get_value_from_env "${var}" "${__env_file}" "__value"
-    if [[ "${__value}" -lt "${ENV_VERSION}" ]]; then
-      echo "Error: ${var} version ${__value} in ${__env_file} is less than required version ${ENV_VERSION}."
+    __get_value_from_env "${var}" "./default.env" "min_version"
+    __get_value_from_env "${var}" "${__env_file}" "env_version"
+    if [[ "${env_version}" -lt "${min_version}" ]]; then
+      echo "Error: ${var} version ${env_version} in ${__env_file} is less than required version ${min_version}."
       echo "Please run \"${__me} update\", or manually adjust ${__env_file} from default.env."
       exit 1
     fi
@@ -8693,22 +9185,25 @@ __full_help() {
   echo "    executes an arbitrary Docker Compose command. Use \"cmd help\" to list them"
   echo "  terminate"
   echo "    stops the Ethereum node and destroys all data stores"
-  echo "  prune-nethermind [--non-interactive]"
-  echo "    restarts the Nethermind execution client and prunes its DB."
+  echo "  prune-history [--non-interactive] [--pre-merge|--rolling]"
+  echo "    stops the execution client and configures history expiry."
+  echo "    --rolling keeps ~5 months of history."
   echo "  prune-besu [--non-interactive]"
   echo "    stops the Besu execution client and prunes trie-logs."
   echo "  prune-reth [--non-interactive]"
   echo "    stops the Reth execution client and prunes its DB."
-  echo "  prune-history [--non-interactive] [--pre-merge|--rolling]"
-  echo "    stops the execution client and configures history expiry."
+  echo "  prune-nethermind [--non-interactive]"
+  echo "    restarts the Nethermind execution client and prunes its DB."
   echo "  prune-lighthouse [--non-interactive]"
   echo "    stops the Lighthouse consensus client and prunes state."
   echo "  repair-reth"
   echo "    stops the Reth execution client and repairs its database."
-  echo "  migrate-reth"
-  echo "    stops the Reth execution client and migrates its database to v2."
   echo "  migrate-geth"
   echo "    stops the Geth execution client and migrates its database to Pebble v2."
+  echo "  migrate-nethermind"
+  echo "    restarts the Nethermind execution client and migrates its database to FlatDB."
+  echo "  migrate-reth"
+  echo "    stops the Reth execution client and migrates its database to v2."
   echo "  resync-execution"
   echo "    removes the execution layer database and forces a resync."
   echo "  resync-consensus"
@@ -8877,13 +9372,15 @@ case "${__command}" in
   update)
     __verify_env_file
     __get_compose_file
+    __check_double_vc
     ${__command} "$@"
     ;;
   keys|up|start|down|stop|restart|version|logs|prune-nethermind\
 |prune-besu|prune-reth|prune-history|prune-lighthouse|resync-execution|resync-consensus|attach-geth\
-|repair-reth|migrate-reth|migrate-geth|space|port-check)
+|repair-reth|migrate-reth|migrate-geth|migrate-nethermind|space|port-check)
     __verify_env_file --enforce-min
     __get_compose_file
+    __check_double_vc
     ${__command} "$@"
     ;;
   *)
@@ -8897,62 +9394,8 @@ esac
 if [[ "${__no_warnings}" -eq 0 ]]; then
   __check_disk_space
   __check_traefik_version
-
-  if [[ "${__compose_upgraded}" -eq 1 ]]; then
-    echo
-    echo "You updated Docker Compose to V2."
-    echo "The \"docker-compose\" command is gone and replaced with \"docker compose\"."
-    echo
-    echo "Optionally, you can switch to docker-ce."
-    echo "Please see https://ethdocker.com/Usage/Prerequisites#switching-from-dockerio-to-docker-ce for instructions."
-  fi
-
-  if [[ "${__old_compose}" -eq 1 && "${__compose_major}" -eq 2 ]]; then
-    echo "You are using Docker Compose ${__compose_version}, which has been shown to cause issues with new features"
-    echo "${__project_name} requires Compose v2.18 or later"
-    echo
-    echo "It is recommended that you update Compose."
-    if [[ "${__distro}" =~ (debian|ubuntu) ]]; then
-      echo "Please do so by running: \"sudo apt update && sudo apt dist-upgrade\""
-    fi
-  fi
-
-  if [[ "${__oldish_docker}" -eq 1 ]]; then
-    if [[ "${__docker_is_ce}" -eq 1 ]]; then
-      echo "You are using Docker-CE version ${__docker_version}, which is not current."
-      current_docker_release=$(curl -m5 -s -H "User-Agent: eth-docker" "https://api.github.com/repos/moby/moby/releases/latest" 2>/dev/null | jq -r '.name // empty' 2>/dev/null) || true
-      if [[ -n "${current_docker_release}" && "${current_docker_release}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        echo "The current Docker-CE release is ${current_docker_release}"
-      fi
-      echo "Try a \"sudo apt update && sudo apt dist-upgrade\". If that does not bring in an updated Docker-CE,"
-      echo "its repo file may have become disabled during an OS upgrade. Check \"/etc/apt/sources.list.d\" for"
-      echo "your Docker repo \".list\" or \".sources\", and if it's been disabled, recreate it or re-enable it."
-      echo "See https://docs.docker.com/engine/install/ for instructions."
-    elif [[ "${__distro}" = "ubuntu" ]]; then
-      echo "You are using docker.io version ${__docker_version}, which is not current."
-      echo "Try a \"sudo apt update && sudo apt dist-upgrade\". If that does not bring in an updated docker.io,"
-      echo "your Ubuntu repo files may be pointing to an outdated mirror, or DNS resolution might be failing."
-      if [[ "${__os_major_version}" -gt 22 ]]; then
-        echo "Check \"/etc/apt/sources.list.d\" for your \"ubuntu.sources\" and adjust if required."
-      else
-        echo "Check \"/etc/apt/sources.list\" and adjust if required."
-      fi
-    else
-      echo "${__project_name} has been instructed to nag you about docker.io on ${__distro}, which is unexpected."
-      echo "This is likely a bug. You are running docker.io version ${__docker_version}, and on this OS, that should"
-      echo "not trigger a nag message."
-    fi
-  fi
-
-  if [[ "${__old_rootless_docker}" -eq 1 ]]; then
-    echo "You are using Docker version ${__docker_version} in rootless mode."
-    echo "Rootless support has been greatly improved since version \"29.5.0\"."
-    echo "Consider upgrading Docker, and reinstalling the rootless support after the upgrade."
-  fi
-
-  if [[ "${__old_traefik}" -eq 1 ]]; then
-    echo "You are using the Traefik tag \"${__traefik_tag}\"."
-    echo "This version of Traefik does not support current Docker releases."
-    echo "You can run \"${__me} update --refresh-targets\" or manually change \"TRAEFIK_TAG\" in \"${__env_file}\"."
+  __check_docker_current
+  if [[ -n "${__warning_msg}" ]]; then
+    echo -e "${__warning_msg}"
   fi
 fi

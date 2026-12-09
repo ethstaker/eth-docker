@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Fetches the network config of the current Ephemery iteration and prints the directory holding
 # config.yaml, genesis.ssz, genesis.json, bootstrap_nodes.txt, enodes.txt and deposit_contract_block.txt.
-# Prysm, Geth, Nimbus and Lighthouse have no built-in Ephemery. The genesis repo does not keep these
-# files in git, they come as a release per iteration, so the git-based custom network path cannot fetch them.
+# Erigon, Ethlambda, Ethrex, Geth, Grandine, Lighthouse, Nethermind, Nimbus, Prysm, Reth and xOne have no
+# built-in Ephemery. The genesis repo does not keep these files in git, they come as a release per iteration, so
+# the git-based custom network path cannot fetch them.
 # Each iteration's retention.vars has its genesis time and reset interval. An iteration fetched before
 # is used as long as it is live, without asking GitHub. Once it has ended, this looks up the latest
 # release, and waits for one that is live if there is none yet: a node on an ended iteration is useless.
 # Call with the directory to keep iterations in. Messages go to stderr, the path to stdout.
-# Client images get it from the "ephemery" additional build context, see geth.yml, prysm.yml,
-# nimbus.yml, nimbus-el.yml and lighthouse.yml.
+# Client images get it from the "ephemery" additional build context, see erigon.yml,
+# ethlambda-cl-only.yml, ethrex.yml, geth.yml, grandine.yml, lighthouse.yml, nethermind.yml, nimbus.yml,
+# nimbus-el.yml, prysm.yml, reth.yml and xone.yml.
 set -Eeuo pipefail
 
 base_dir="$1"
@@ -71,13 +73,6 @@ fetch_release() {
     rm -rf "${base_dir:?}/${tag}.tmp"
     echo "Could not download the Ephemery network config for ${tag}." >&2
     return 1
-  fi
-  # Ephemery's config stops at Fulu. Prysm then takes the Gloas fork version from mainnet, and
-  # refuses to start because it clashes with its built-in mainnet config. Give Gloas a version
-  # of Ephemery's own, never activated.
-  if ! grep -q '^GLOAS_FORK_VERSION:' "${base_dir}/${tag}.tmp/metadata/config.yaml"; then
-    printf '\n# Added by eth-docker: Gloas is not scheduled on Ephemery\nGLOAS_FORK_VERSION: 0x8000101b\nGLOAS_FORK_EPOCH: 18446744073709551615\n' \
-      >> "${base_dir}/${tag}.tmp/metadata/config.yaml"
   fi
   rm -rf "${base_dir:?}/${tag}"
   mv "${base_dir}/${tag}.tmp" "${base_dir}/${tag}"

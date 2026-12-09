@@ -6,6 +6,11 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec gosu user docker-entrypoint.sh "$@"
 fi
 
+if [[ "${IPV6:-false}" = "true" && -n "${HOST_IP:-}" && "${HOST_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "WARNING: IPV6 is true, but HOST_IP is set to the IPv4 address ${HOST_IP}."
+  echo "IPv6 traffic should work outbound, but cannot work inbound, as P2P ports are only published on ${HOST_IP}."
+fi
+
 
 # Because we're oh-so-clever with + substitution and maxpeers, we may have empty args. Remove them
 __strip_empty_args() {
@@ -179,6 +184,26 @@ else
   __bootnodes=""
 fi
 
+# Nimbus cannot read the oversized response headers GitHub sends with the Hoodi genesis, so curl fetches it instead.
+# trustedNodeSync has no --genesis-state, it gets a network directory that holds the genesis.
+# beacon_node.enr only exists once the node has started on an initialized database
+# shortcut: Hoodi only, remove once Nimbus can download the Hoodi genesis itself again
+__tns_network="${__network}"
+__genesis_state=""
+if [[ "${NETWORK}" = "hoodi" && ! -f /var/lib/nimbus/beacon_node.enr ]]; then
+  mkdir -p /tmp/hoodi
+  for __file in config.yaml deposit_contract_block.txt; do
+    curl -fsSL -o "/tmp/hoodi/${__file}" "https://raw.githubusercontent.com/eth-clients/hoodi/main/metadata/${__file}"
+  done
+  if [[ ! -f /tmp/hoodi/genesis.ssz ]]; then
+    echo "Downloading the Hoodi genesis state"
+    curl -fsSL -o /tmp/hoodi/genesis.ssz.part https://github.com/eth-clients/hoodi/releases/download/genesis/genesis.ssz
+    mv /tmp/hoodi/genesis.ssz.part /tmp/hoodi/genesis.ssz
+  fi
+  __tns_network="--network=/tmp/hoodi"
+  __genesis_state="--genesis-state=/tmp/hoodi/genesis.ssz"
+fi
+
 if [[ -n "${CHECKPOINT_SYNC_URL}" && ! -f /var/lib/nimbus/setupdone ]]; then
   if [[ "${CL_NODE_TYPE}" =~ ^(archive|blob-archive)$ ]]; then
     if [[ -z "${ERC_URL}" ]]; then
@@ -187,14 +212,14 @@ if [[ -n "${CHECKPOINT_SYNC_URL}" && ! -f /var/lib/nimbus/setupdone ]]; then
     else
       echo "Starting Checkpoint sync. EraC files will be downloaded next."
 # shellcheck disable=SC2086
-      nimbus_beacon_node trustedNodeSync --backfill=false ${__network} --data-dir=/var/lib/nimbus --trusted-node-url="${CHECKPOINT_SYNC_URL}"
+      nimbus_beacon_node trustedNodeSync --backfill=false ${__tns_network} --data-dir=/var/lib/nimbus --trusted-node-url="${CHECKPOINT_SYNC_URL}"
     fi
     touch /var/lib/nimbus/setupdone
   else
     echo "Starting checkpoint sync. Nimbus will restart when done."
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-    nimbus_beacon_node trustedNodeSync --backfill=false ${__network} --data-dir=/var/lib/nimbus --trusted-node-url="${CHECKPOINT_SYNC_URL}"
+    nimbus_beacon_node trustedNodeSync --backfill=false ${__tns_network} --data-dir=/var/lib/nimbus --trusted-node-url="${CHECKPOINT_SYNC_URL}"
     touch /var/lib/nimbus/setupdone
   fi
 fi
@@ -220,50 +245,99 @@ if [[ -n "${ERC_URL}" && ! "${NETWORK}" =~ ^https?:// && ! "${NETWORK}" = "ephem
   fi
 fi
 
+# Adjust RIGHT after each network's Glamsterdam hardfork
+# MEV Boost implies ePBS builders only on networks that haven't forked yet
+if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(hoodi|mainnet)$ ]]; then
+  __mev_active=1
+else
+  __mev_active=0
+fi
+
 # Check whether we should use MEV Boost
-if [[ "${MEV_BOOST}" = "true" ]]; then
-  __mev_boost="--payload-builder=true --payload-builder-url=${MEV_NODE:-http://mev-boost:18550}"
-  __mev_factor=""
+if [[ "${__mev_active}" -eq 1 ]]; then
+  __epbs="--payload-builder=true --payload-builder-url=${MEV_NODE:-http://mev-boost:18550}"
   echo "MEV Boost enabled"
-  if [[ "${EMBEDDED_VC}" = "true" ]]; then
+else
+  __epbs=""
+fi
+
+# Check whether we should use ePBS
+if [[ "${EMBEDDED_VC}" = "true" ]]; then
+  if [[ "${__mev_active}" -eq 1 || "${EPBS_BUILDERS}" = "true" ]]; then
+    if [[ "${__mev_active}" -eq 1 ]]; then
+      if [[ "${EPBS_BUILDERS}" = "false" ]]; then
+        echo "ePBS builders are meant to be disabled, but MEV Boost is true, which will enable them anyway."
+        echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork to fix this."
+      else
+        echo "Update Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost."
+      fi
+    fi
+    if [[ "${EPBS_BUILDERS}" = "true" ]]; then
+      echo "ePBS builders enabled"
+    fi
+
     build_factor="$(__normalize_int "${EPBS_BUILD_FACTOR}")"
     if [[ "${build_factor}" = "maxprofit" ]]; then
       build_factor=100  # 100 means profit maximization, as in the keymanager API
     fi
     case "${build_factor}" in
       0|local)
-        __mev_boost=""
-        echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
-        echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+        if [[ "${__mev_active}" -eq 1 ]]; then
+          echo "Disabled MEV Boost because EPBS_BUILD_FACTOR is ${build_factor}."
+          echo "WARNING: This conflicts with MEV_BOOST true. Set a factor above 0, or maxprofit or always"
+        fi
+        # Replaces the MEV Boost parameters, if any
+        __epbs="--builder-boost-factor=0"
+        echo "Build blocks locally, use ePBS builders as fallback. EPBS_BUILD_FACTOR is ${build_factor}."
         ;;
       always)
-        __mev_factor="--local-block-value-boost=0"
-        echo "Do not boost local blocks, EPBS_BUILD_FACTOR always"
-        echo "This may still build a local block, if it pays more than a builder block"
+        __epbs+=" --builder-boost-factor=18446744073709551615"
+        echo "Always prefer ePBS builder blocks, EPBS_BUILD_FACTOR always"
         ;;
       "")
-        echo "Use default --local-block-value-boost"
+        echo "Use default --builder-boost-factor"
         ;;
       *)
-        if [[ "${build_factor}" =~ ^[1-9][0-9]$|^[1-9]$ ]]; then
-          local_factor=$((100 - build_factor))
-          __mev_factor="--local-block-value-boost=${local_factor}"
-          echo "Enabled MEV local block value boost of ${local_factor}"
-        elif [[ "${build_factor}" =~ ^[1-9][0-9]{2,19}$ ]]; then
-          __mev_factor="--local-block-value-boost=0"
-          echo "Do not boost local blocks, EPBS_BUILD_FACTOR ${build_factor}"
-          if [[ "${build_factor}" != "100" ]]; then
-            echo "Nimbus cannot favor builder blocks beyond profit maximization, treating this as maxprofit"
+        if [[ "${build_factor}" =~ ^[1-9][0-9]{0,19}$ ]]; then
+          # Compare as text, bash arithmetic cannot hold uint64. Equal length makes this a numeric comparison
+          # shellcheck disable=SC2071
+          if [[ ${#build_factor} -eq 20 && "${build_factor}" > "18446744073709551615" ]]; then
+            echo "EPBS_BUILD_FACTOR ${build_factor} exceeds the 64-bit maximum, capping it to 18446744073709551615"
+            build_factor=18446744073709551615
           fi
+          __epbs+=" --builder-boost-factor=${build_factor}"
+          echo "Enabled ePBS Build Factor of ${build_factor}"
         else
           echo "WARNING: EPBS_BUILD_FACTOR has an invalid value of \"${build_factor}\""
         fi
         ;;
     esac
+
+    if [[ -n "${EPBS_MIN_BID}" ]]; then
+      min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
+      if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
+        __epbs+=" --builder-min-bid=${min_bid_gwei}"
+      else
+        echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
+      fi
+    fi
+
+    if [[ -n "${EPBS_BUILDER_URLS}" ]]; then
+      builders=$(echo "${EPBS_BUILDER_URLS//[[:space:]]/}" | tr ',' ' ')
+      __builder_urls=()
+      for builder in ${builders}; do
+        __builder_urls+=("--payload-builder-url=${builder}")
+      done
+      if [[ "${__mev_active}" -eq 1 ]]; then
+        echo "You have ePBS builder URLs, which pre-Glamsterdam are configured alongside MEV Boost on Nimbus."
+        echo "Update Eth Docker again after Glamsterdam to remove the mev-boost URL."
+      fi
+    fi
+  else
+    __epbs="--builder-boost-factor=0"
+    echo "Build blocks locally, use ePBS builders as fallback"
   fi
-else
-  __mev_boost=""
-  __mev_factor=""
 fi
 
 # Check whether we should enable doppelganger protection
@@ -345,4 +419,4 @@ done
 
 # Word splitting is desired for the command line parameters
 # shellcheck disable=SC2086
-exec "$@" ${__network} ${__bootnodes} ${__w3s_url} "${__graffiti_args[@]}" ${__mev_boost} ${__mev_factor} ${__doppel} ${__prune} ${__erc_dir} ${CL_EXTRAS} ${VC_EXTRAS}
+exec "$@" ${__network} ${__genesis_state} ${__bootnodes} ${__w3s_url} "${__graffiti_args[@]}" ${__epbs} "${__builder_urls[@]}" ${__doppel} ${__prune} ${__erc_dir} ${CL_EXTRAS} ${VC_EXTRAS}
