@@ -9,11 +9,13 @@ x-logging: &logging
 
 x-build: &gr-build
   context: ./grandine
+  additional_contexts:
+    ephemery: ./ephemery
   dockerfile: ${GRANDINE_DOCKERFILE:-Dockerfile.binary}
   args:
     - BUILD_TARGET=${GRANDINE_SRC_BUILD_TARGET:-master}
     - SRC_REPO=${GRANDINE_SRC_REPO:-https://github.com/sifraitech/grandine}
-    - DOCKER_TAG=${GRANDINE_DOCKER_TAG:-latest}
+    - DOCKER_TAG=${GRANDINE_DOCKER_TAG:-stable}
     - DOCKER_REPO=${GRANDINE_DOCKER_REPO:-sifrai/grandine}
 
 services:

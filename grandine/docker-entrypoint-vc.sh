@@ -44,7 +44,23 @@ if [[ ! -f /var/lib/grandine-vc/wallet-password.txt ]]; then
   head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1 > /var/lib/grandine-vc/wallet-password.txt
 fi
 
-if [[ "${NETWORK}" =~ ^https?:// ]]; then
+if [[ "${NETWORK}" = "ephemery" ]]; then
+  config_dir_path="$(ephemery-config.sh /var/lib/grandine-vc/testnet/ephemery)"
+  # Grandine names its data directory after CONFIG_NAME, which Ephemery sets to testnet. ephemery matches
+  # the /var/lib/grandine-vc/${NETWORK} path of the keymanager
+  sed -i 's/^CONFIG_NAME:.*/CONFIG_NAME: ephemery/' "${config_dir_path}/config.yaml"
+  __network="--configuration-directory=${config_dir_path} --network=custom"
+  # A new iteration has a new genesis, and slashing protection for the old one is for a dead chain
+  __iteration="$(basename "$(dirname "${config_dir_path}")")"
+  if [[ -f /var/lib/grandine-vc/ephemery-iteration ]]; then
+    __old_iteration="$(cat /var/lib/grandine-vc/ephemery-iteration)"
+    if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
+      echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old slashing protection DB"
+      rm -f /var/lib/grandine-vc/ephemery/validator/slashing_protection.sqlite*
+    fi
+  fi
+  echo "${__iteration}" > /var/lib/grandine-vc/ephemery-iteration
+elif [[ "${NETWORK}" =~ ^https?:// ]]; then
   echo "Custom testnet at ${NETWORK}"
   repo=$(awk -F'/tree/' '{print $1}' <<< "${NETWORK}")
   branch=$(awk -F'/tree/' '{print $2}' <<< "${NETWORK}" | cut -d'/' -f1)
