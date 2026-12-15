@@ -2855,7 +2855,7 @@ __migrate_compose_files() {
 
 # Remove after Hegotá
 # Adjust RIGHT after each network's Glamsterdam hardfork
-  if [[ "${_network}" = "sepolia" && "${__source_ver}" -lt 77 ]]; then
+  if [[ ( "${_network}" = "sepolia" && "${__source_ver}" -lt 77 ) || ( "${_network}" = "hoodi" && "${__source_ver}" -lt 81 ) ]]; then
     _from_yml+=("mev-boost.yml" "commit-boost-pbs.yml")
     _to_yml+=("" "")
   fi
@@ -3683,6 +3683,7 @@ __migrate_env() {
   local varname
   local lido_network
   local network
+  local glamsterdam_migrate
   local mev_boost
   local mev_relays
   local value
@@ -3777,6 +3778,15 @@ __migrate_env() {
 # migrations below that test ${COMPOSE_FILE} would never fire. Take it from the old file instead.
   if [[ -z "${COMPOSE_FILE}" ]]; then
     __get_value_from_env "COMPOSE_FILE" "${__env_file}.source" "COMPOSE_FILE"
+  fi
+
+  # Remove after Hegotá
+  # Adjust RIGHT after each network's Glamsterdam hardfork
+  __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+  if [[ ( "${network}" = "sepolia" && "${__source_ver}" -lt 73 ) || ( "${network}" = "hoodi" && "${__source_ver}" -lt 81 ) ]]; then
+    glamsterdam_migrate=1
+  else
+    glamsterdam_migrate=0
   fi
 
   # Migrate over user settings
@@ -3881,44 +3891,24 @@ __migrate_env() {
       fi
       # Remove after Hegotá
       # Adjust RIGHT after each network's Glamsterdam hardfork
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "MEV_BOOST" && "${value}" = "true" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
-        if [[ "${network}" =~ ^(sepolia)$ ]]; then
-          value=false
-          echo "Disabled MEV Boost on ${network}"
-          __final_msg+="\n${network} has gone through Glamsterdam hardfork. MEV Boost has been disabled. Use ePBS instead.\n"
-        fi
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "MEV_BOOST" && "${value}" = "true" ]]; then
+        value=false
+        echo "Disabled MEV Boost on ${network}"
+        __final_msg+="\n${network} has gone through Glamsterdam hardfork. MEV Boost has been disabled. Use ePBS instead.\n"
       fi
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "MEV_RELAYS" && -n "${value}" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
-        if [[ "${network}" =~ ^(sepolia)$ ]]; then
-          value=""
-        fi
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "MEV_RELAYS" ]]; then
+        value=""
       fi
-      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDERS" && "${value}" = "false" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDERS" && "${value}" = "false" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
-        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+        if [[ "${mev_boost}" = "true" ]]; then
           value=true
           echo "Enabled ePBS on ${network}"
         fi
       fi
-      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
-        if [[ "${network}" = "sepolia" && "${mev_boost}" = "true" ]]; then
-          __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
-          value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
-          echo "Set ePBS builder URLs on ${network}"
-        fi
-      fi
-      # Adjust before each network's Glamsterdam hardfork, when builder URLs are known
-      if [[ "${__source_ver}" -lt "74" && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
-        __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
-        if [[ "${network}" = "hoodi" && "${mev_boost}" = "true" ]]; then
+        if [[ "${mev_boost}" = "true" ]]; then
           __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
           value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
           echo "Set ePBS builder URLs on ${network}"
@@ -3992,19 +3982,17 @@ __migrate_env() {
       # Remove after Glamsterdam
       # These could be new or existing; cover either case
       # Adjust RIGHT after each network's Glamsterdam hardfork
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDERS" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDERS" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
-        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+        if [[ "${mev_boost}" = "true" ]]; then
           value=true
           echo "Enabled ePBS on ${network}"
           __update_value_in_env "${var}" "${value}" "${__env_file}"
         fi
       fi
-      if [[ "${__source_ver}" -lt "73" && "${var}" = "EPBS_BUILDER_URLS" ]]; then
-        __get_value_from_env "NETWORK" "${__env_file}.source" "network"
+      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
-        if [[ "${network}" =~ ^(sepolia)$ && "${mev_boost}" = "true" ]]; then
+        if [[ "${mev_boost}" = "true" ]]; then
           __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
           value=$(__adjust_epbs_urls "${network}" "${mev_relays}")
           echo "Set ePBS builder URLs on ${network}"
@@ -7865,7 +7853,7 @@ __query_mev() {
   __write_vars+=("MEV_BOOST" "MEV_RELAYS")
 
 # Adjust RIGHT after each network's Glamsterdam HF
-  if [[ ! "${NETWORK}" =~ ^(mainnet|hoodi)$ ]]; then
+  if [[ ! "${NETWORK}" =~ ^(mainnet)$ ]]; then
     MEV_BOOST="false"
     MEV_RELAYS=""
     return 0
@@ -7885,14 +7873,6 @@ want to use MEV Boost?" 10 65; then
   if [[ "${__deployment}" = "ssv" ]]; then  # Don't give the user a choice and configure all relays that SSV knows about
     MEV_BOOST="true"
     case "${NETWORK}" in
-      hoodi)
-        MEV_RELAYS='"
-https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae87129945ec206ec2dc16933f31d983f8225772b6@hoodi.aestus.live,
-https://0xafa4c6985aa049fb79dd37010438cfebeb0f2bd42b115b89dd678dab0670c1de38da0c4e9138c9290a398ecd9a0b3110@boost-relay-hoodi.flashbots.net,
-https://0xaa58208899c6105603b74396734a6263cc7d947f444f396a90f7b7d3e65d102aec7e5e5291b27e08d02c50a050825c2f@hoodi.titanrelay.xyz,
-https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-hoodi.ultrasound.money
-"'
-        ;;
       mainnet)
         MEV_RELAYS='"
 https://0xa15b52576bcbf1072f4a011c0f99f9fb6c66f3e1ff321f11f461d15e31b1cb359caa092c71bbded0bae5b5ea401aab7e@aestus.live,
@@ -7968,22 +7948,6 @@ https://0xa1559ace749633b997cb3fdacffb890aeebdb0f5a3b6aaa7eeeaf1a38af0a8fe88b9e4
         )
         message_mandatory="mandatory "
         ;;
-      hoodi)
-        relays=(
-          ['Aestus']="https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae87129945ec206ec2dc16933f31d983f8225772b6@hoodi.aestus.live"
-          ['Flashbots']="https://0xafa4c6985aa049fb79dd37010438cfebeb0f2bd42b115b89dd678dab0670c1de38da0c4e9138c9290a398ecd9a0b3110@boost-relay-hoodi.flashbots.net"
-          ['Titan']="https://0xaa58208899c6105603b74396734a6263cc7d947f444f396a90f7b7d3e65d102aec7e5e5291b27e08d02c50a050825c2f@hoodi.titanrelay.xyz"
-          ['Ultra Sound']="https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-hoodi.ultrasound.money"
-          ['Ultra Sound Filtered']="https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-filtered-hoodi.ultrasound.money"
-        )
-        choices=(
-          "Aestus" "(unfiltered)" "${aestus_default}"
-          "Flashbots" "" "${flashbots_default}"
-          "Titan" "(unfiltered)" "${titan_global_default}"
-          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-        )
-        ;;
       *)
         echo "No MEV RELAYS configured for ${NETWORK}"
         MEV_BOOST=false
@@ -8009,22 +7973,6 @@ https://0xa1559ace749633b997cb3fdacffb890aeebdb0f5a3b6aaa7eeeaf1a38af0a8fe88b9e4
     fi
 
     case "${NETWORK}" in
-      hoodi)
-        relays=(
-          ['Aestus']="https://0x98f0ef62f00780cf8eb06701a7d22725b9437d4768bb19b363e882ae87129945ec206ec2dc16933f31d983f8225772b6@hoodi.aestus.live"
-          ['Flashbots']="https://0xafa4c6985aa049fb79dd37010438cfebeb0f2bd42b115b89dd678dab0670c1de38da0c4e9138c9290a398ecd9a0b3110@boost-relay-hoodi.flashbots.net"
-          ['Titan']="https://0xaa58208899c6105603b74396734a6263cc7d947f444f396a90f7b7d3e65d102aec7e5e5291b27e08d02c50a050825c2f@hoodi.titanrelay.xyz"
-          ['Ultra Sound']="https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-hoodi.ultrasound.money"
-          ['Ultra Sound Filtered']="https://0xb1559beef7b5ba3127485bbbb090362d9f497ba64e177ee2c8e7db74746306efad687f2cf8574e38d70067d40ef136dc@relay-filtered-hoodi.ultrasound.money"
-        )
-        choices=(
-          "Aestus" "(unfiltered)" "${aestus_default}"
-          "Flashbots" "" "${flashbots_default}"
-          "Titan" "(unfiltered)" "${titan_global_default}"
-          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-        )
-        ;;
       mainnet)
         relays=(
           ['Aestus']="https://0xa15b52576bcbf1072f4a011c0f99f9fb6c66f3e1ff321f11f461d15e31b1cb359caa092c71bbded0bae5b5ea401aab7e@aestus.live"
