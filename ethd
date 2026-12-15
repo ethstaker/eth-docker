@@ -2887,6 +2887,13 @@ __migrate_compose_files() {
           __final_msg+="\nLodestar also needs --allowDangerousTrustedPayments in VC_EXTRAS."
           __final_msg+="\nTeku and Grandine validator clients cannot use Commit-Boost with ePBS yet.\n"
         fi
+        if [[ "${_ymlfile}" = "mev-boost.yml" ]]; then
+          __final_msg+="\nMEV Boost was removed from ${_network}. To use it with ePBS, it needs v1.13 or later:"
+          __final_msg+="\nset MEV_DOCKER_REPO to pbsfndn/mev-boost and MEV_DOCKER_TAG to a v1.13 tag, set MEV_RELAYS again,"
+          __final_msg+="\nadd mev-boost.yml back to CUSTOM_FILES, keep MEV_BOOST false, and point validators at MEV Boost"
+          __final_msg+="\nwith \"${__me} keys set-builder all --from-json\": one entry per relay, with \"url\" set to"
+          __final_msg+="\nMEV_NODE and \"auth_data\" set to the relay's hostname, hex-encoded with 0x in front.\n"
+        fi
         _ymlfile=${_to_yml[_index]}
         break
       fi
