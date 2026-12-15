@@ -6,9 +6,10 @@
 # variable self-referential, which empties COMPOSE_FILE and loses the client choice.
 # They also cover later value migrations, such as the EPBS_BUILD_FACTOR meaning of 100, and the
 # move from MEV_BOOST and MEV_RELAYS to EPBS_BUILDERS and EPBS_BUILDER_URLS after Glamsterdam.
-# Before a network's own Glamsterdam, EPBS_BUILDER_URLS is filled in while MEV Boost stays on.
+# That move happens for Sepolia below ENV_VERSION 73 and for Hoodi below ENV_VERSION 81.
 # Compose file renames are covered too, and each runs once only, so a file the user adds back stays:
-# mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77, and
+# mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77 and
+# Hoodi for one from before ENV_VERSION 81, and
 # grandine-plugin.yml becomes grandine-plugin-cl-only.yml for a .env from before ENV_VERSION 79.
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
@@ -266,17 +267,27 @@ output=$(run_update)
 check_equals "EPBS_BUILDERS stays false" "false" "$(get_value EPBS_BUILDERS)"
 check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
 
-# Adjust before each network's Glamsterdam hardfork, when builder URLs are known
+# Adjust RIGHT after each network's Glamsterdam hardfork
 __hoodi_urls=$'"\nhttps://hoodi.aestus.live,\nhttps://boost-relay-hoodi.flashbots.net,\nhttps://hoodi.titanrelay.xyz,\nhttps://relay-hoodi.ultrasound.money\n"'
 
-echo "== Hoodi keeps MEV Boost until its own Glamsterdam, and gets ePBS builder URLs =="
+echo "== MEV Boost on Hoodi before ENV_VERSION 81 moves to ePBS builders, keeping the URLs set at 74 =="
+sepolia_mev_env 80
+set_in_env NETWORK hoodi
+set_in_env EPBS_BUILDER_URLS https://hoodi.titanrelay.xyz
+output=$(run_update)
+check_equals "MEV_BOOST is turned off" "false" "$(get_value MEV_BOOST)"
+check_equals "MEV_RELAYS is emptied" "" "$(get_raw_value MEV_RELAYS)"
+check_equals "EPBS_BUILDERS is turned on" "true" "$(get_value EPBS_BUILDERS)"
+check_equals "EPBS_BUILDER_URLS is left alone" "https://hoodi.titanrelay.xyz" "$(get_raw_value EPBS_BUILDER_URLS)"
+check_output "it says MEV Boost was disabled" "Disabled MEV Boost on hoodi" "${output}"
+check_output "it says ePBS was enabled" "Enabled ePBS on hoodi" "${output}"
+
+echo "== A Hoodi .env from before ENV_VERSION 74 also gets builder URLs =="
 sepolia_mev_env 73
 set_in_env NETWORK hoodi
-__relays="$(get_raw_value MEV_RELAYS)"
 output=$(run_update)
-check_equals "MEV_BOOST stays true" "true" "$(get_value MEV_BOOST)"
-check_equals "MEV_RELAYS is kept" "${__relays}" "$(get_raw_value MEV_RELAYS)"
-check_equals "EPBS_BUILDERS stays false" "false" "$(get_value EPBS_BUILDERS)"
+check_equals "MEV_BOOST is turned off" "false" "$(get_value MEV_BOOST)"
+check_equals "EPBS_BUILDERS is turned on" "true" "$(get_value EPBS_BUILDERS)"
 check_equals "EPBS_BUILDER_URLS holds the builders matching the relays" "${__hoodi_urls}" "$(get_raw_value EPBS_BUILDER_URLS)"
 check_output "it says builder URLs were set" "Set ePBS builder URLs on hoodi" "${output}"
 
@@ -287,18 +298,20 @@ set_in_env EPBS_BUILDER_URLS https://example.builder
 output=$(run_update)
 check_equals "EPBS_BUILDER_URLS is left alone" "https://example.builder" "$(get_raw_value EPBS_BUILDER_URLS)"
 
-echo "== Hoodi without MEV Boost gets no builder URLs =="
-sepolia_mev_env 73
+echo "== Hoodi without MEV Boost keeps ePBS builders off =="
+sepolia_mev_env 80
 set_in_env NETWORK hoodi
 set_in_env MEV_BOOST false
 output=$(run_update)
+check_equals "EPBS_BUILDERS stays false" "false" "$(get_value EPBS_BUILDERS)"
 check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
 
-echo "== A Hoodi .env already at ENV_VERSION 74 is not migrated again =="
-sepolia_mev_env 74
+echo "== A Hoodi .env already at ENV_VERSION 81 is not migrated again =="
+sepolia_mev_env 81
 set_in_env NETWORK hoodi
-output=$(run_update)
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
 check_equals "MEV_BOOST stays true" "true" "$(get_value MEV_BOOST)"
+check_equals "EPBS_BUILDERS stays false" "false" "$(get_value EPBS_BUILDERS)"
 check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
 check_no_output "it does not set builder URLs" "Set ePBS builder URLs" "${output}"
 
@@ -348,6 +361,24 @@ output=$(run_update)
 check_equals "CORE_FILES keeps mev-boost.yml" "lighthouse.yml:nethermind.yml:mev-boost.yml" "$(get_value CORE_FILES)"
 check_equals "CUSTOM_FILES keeps commit-boost-pbs.yml" "commit-boost-pbs.yml:grafana.yml" "$(get_value CUSTOM_FILES)"
 check_no_output "it does not repeat the Commit-Boost message" "To use it with ePBS" "${output}"
+
+echo "== mev-boost.yml and commit-boost-pbs.yml are dropped on Hoodi before ENV_VERSION 81 =="
+fresh_env
+set_in_env ENV_VERSION 80
+set_in_env NETWORK hoodi
+set_in_env CORE_FILES lighthouse.yml:nethermind.yml:mev-boost.yml
+set_in_env CUSTOM_FILES commit-boost-pbs.yml:grafana.yml
+output=$(run_update)
+check_equals "CORE_FILES loses mev-boost.yml" "lighthouse.yml:nethermind.yml" "$(get_value CORE_FILES)"
+check_equals "CUSTOM_FILES loses commit-boost-pbs.yml" "grafana.yml" "$(get_value CUSTOM_FILES)"
+check_output "it says how to use Commit-Boost with ePBS" "To use it with ePBS" "${output}"
+
+echo "== mev-boost.yml brought back on Hoodi from ENV_VERSION 81 stays =="
+fresh_env
+set_in_env NETWORK hoodi
+set_in_env CORE_FILES lighthouse.yml:nethermind.yml:mev-boost.yml
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
+check_equals "CORE_FILES keeps mev-boost.yml" "lighthouse.yml:nethermind.yml:mev-boost.yml" "$(get_value CORE_FILES)"
 
 echo "== mev-boost.yml is kept on networks before their Glamsterdam =="
 fresh_env
