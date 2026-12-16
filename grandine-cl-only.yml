@@ -87,7 +87,7 @@ services:
       - ${CL_QUIC_PORT:-9001}
       - ${CL_MAX_PEER_COUNT:+--target-peers}
       - ${CL_MAX_PEER_COUNT:+${CL_MAX_PEER_COUNT}}
-      - --eth1-rpc-urls
+      - --execution-endpoint
       - ${EL_NODE}
       - --jwt-secret
       - /var/lib/grandine/ee-secret/jwtsecret
