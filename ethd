@@ -7551,6 +7551,7 @@ __query_epbs() {
   local ultrasound_filtered_default="ON"
   local nflaig_default="ON"
   local pk910_default="ON"
+  local zeus_default="ON"
   local prev_epbs_builders
 
   __write_vars+=("EPBS_BUILDERS")
@@ -7574,6 +7575,7 @@ https://boost-relay-hoodi.flashbots.net,
 https://builder-hoodi.nflaig.dev,
 https://hoodi.titanrelay.xyz,
 https://relay-hoodi.ultrasound.money,
+https://hoodi.zeusrelay.xyz,
 https://builder-hoodi.pk910.de
 "'
         ;;
@@ -7622,6 +7624,9 @@ https://builder-hoodi.pk910.de
     fi
     if [[ ! "${EPBS_BUILDER_URLS}" =~ pk910 ]]; then
       pk910_default="OFF"
+    fi
+    if [[ ! "${EPBS_BUILDER_URLS}" =~ zeusrelay ]]; then
+      zeus_default="OFF"
     fi
   fi
 
@@ -7743,6 +7748,7 @@ https://builder-hoodi.pk910.de
           ['nflaig']="https://builder-hoodi.nflaig.dev"
           ['Titan']="https://hoodi.titanrelay.xyz"
           ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
+          ['Zeus']="https://hoodi.zeusrelay.xyz"
           ['pk910']="https://builder-hoodi.pk910.de"
         )
         choices=(
@@ -7752,6 +7758,7 @@ https://builder-hoodi.pk910.de
           "nflaig" "(unfiltered)" "${nflaig_default}"
           "Titan" "(unfiltered)" "${titan_global_default}"
           "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
+          "Zeus" "(unfiltered)" "${zeus_default}"
           "pk910" "(unfiltered)" "${pk910_default}"
         )
         ;;
