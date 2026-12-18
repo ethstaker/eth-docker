@@ -6,11 +6,6 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exec su-exec geth docker-entrypoint.sh "$@"
 fi
 
-if [[ "${IPV6:-false}" = "true" && -n "${HOST_IP:-}" && "${HOST_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
-  echo "WARNING: IPV6 is true, but HOST_IP is set to the IPv4 address ${HOST_IP}."
-  echo "IPv6 traffic should work outbound, but cannot work inbound, as P2P ports are only published on ${HOST_IP}."
-fi
-
 
 # Because we're oh-so-clever with + substitution and maxpeers, we may have empty args. Remove them
 __strip_empty_args() {
@@ -138,10 +133,6 @@ if [[ "${NETWORK}" = "ephemery" ]]; then
     if [[ ! "${__old_iteration}" = "${__iteration}" ]]; then
       echo "Ephemery reset from ${__old_iteration} to ${__iteration}, removing the old chain data"
       rm -rf /var/lib/geth/geth/chaindata /var/lib/geth/geth/nodes
-      # A separate ancient dir holds the old chain's freezer, which Geth rejects as a genesis mismatch
-      if [[ -n "${__ancient}" ]]; then
-        find /var/lib/ancient -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-      fi
     fi
   fi
 elif [[ "${NETWORK}" =~ ^https?:// ]]; then
@@ -170,8 +161,7 @@ if [[ -n "${config_dir_path}" ]]; then
   networkid="$(jq -r '.config.chainId' "${config_dir_path}/genesis.json")"
   __network="--bootnodes=${bootnodes} --networkid=${networkid}"
   if [[ ! -d /var/lib/geth/geth/chaindata/ ]]; then
-    # shellcheck disable=SC2086
-    geth init --datadir /var/lib/geth ${__ancient} "${config_dir_path}/genesis.json"
+    geth init --datadir /var/lib/geth "${config_dir_path}/genesis.json"
   fi
   if [[ -n "${__iteration:-}" ]]; then
     echo "${__iteration}" > /var/lib/geth/ephemery-iteration
@@ -280,10 +270,9 @@ case "${NODE_TYPE}" in
     esac
     ;;
   rolling-expiry)
-    echo "ERROR: Geth does not support rolling-expiry yet, or Eth Docker doesn't know how to configure it."
-    echo "Until it does, set \"EL_NODE_TYPE=pre-osaka-expiry\" in \".env\""
-    sleep 30
-    exit 1
+    # 33_024 epochs = 1056768 slots / blocks
+    echo "Geth minimal node with rolling history expiry, keeps ~5 months"
+    __prune="--history.chain recent --history.blocks 1056768"
     ;;
   custom)
     echo "Geth default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
