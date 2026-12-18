@@ -87,7 +87,6 @@ jobs:
             test_vc: false
           - env: |-
               CORE_FILES=lighthouse.yml:ethrex.yml
-              EL_NODE_TYPE=pre-merge-expiry
               FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86
             test_cl: true
             test_el: true
