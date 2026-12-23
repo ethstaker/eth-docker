@@ -35,6 +35,11 @@ def no(child: Child) -> None:
     child.send("\t\r")
 
 
+# For a --defaultno dialog, where focus starts on No
+def yes_not_default(child: Child) -> None:
+    child.send("\t\r")
+
+
 def address(child: Child) -> None:
     child.send("0xDccf8451070a86183eE70D330C4c43b686E9CF86\t\r")
 
@@ -106,8 +111,6 @@ def all_defaults(child: Child) -> None:
     default_deployment(child)
 
     expect_or_fail(child, "Configure CL checkpoint sync URL", accept_default)
-    expect_or_fail(child, "MEV Boost", yes)
-    expect_or_fail(child, "Relays list", accept_default)
     expect_or_fail(child, "ePBS Builders", yes)
     expect_or_fail(child, "Builder list", accept_default)
     expect_optional(child, "ePBS Build Factor", yes, "Grafana", BUILD_FACTOR_TIMEOUT)
@@ -124,9 +127,7 @@ def no_epbs(child: Child) -> None:
     default_deployment(child)
 
     expect_or_fail(child, "Configure CL checkpoint sync URL", accept_default)
-    expect_or_fail(child, "MEV Boost", no)
-    expect_or_fail(child, "ePBS Builders", yes)
-    expect_or_fail(child, "Builder list", accept_default)
+    expect_or_fail(child, "ePBS Builders", no)
     expect_or_fail(child, "Grafana", yes)
     expect_or_fail(child, "Configure rewards address", accept_default)
     expect_or_fail(child, "Configure Graffiti", accept_default)
@@ -135,14 +136,12 @@ def no_epbs(child: Child) -> None:
     expect_eof(child, FINISH_TIMEOUT)
 
 
-# Called after all-defaults, existing .env
+# Called after no-epbs, existing .env with ePBS builders off
 def no_grafana(child: Child) -> None:
     default_deployment(child)
 
     expect_or_fail(child, "Configure CL checkpoint sync URL", accept_default)
-    expect_or_fail(child, "MEV Boost", yes)
-    expect_or_fail(child, "Relays list", accept_default)
-    expect_or_fail(child, "ePBS Builders", yes)
+    expect_or_fail(child, "ePBS Builders", yes_not_default)
     expect_or_fail(child, "Builder list", accept_default)
     expect_optional(child, "ePBS Build Factor", yes, "Grafana", BUILD_FACTOR_TIMEOUT)
     expect_or_fail(child, "Grafana", no)
