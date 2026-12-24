@@ -76,10 +76,15 @@ RUN cargo chef prepare --recipe-path recipe.json
 # previous stage has changed, which only happens when dependencies change.
 FROM chef AS builder
 
-COPY --from=planner /ethrex/recipe.json ./recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
+# Ethrex pins a nightly toolchain. Without arguments, rustup installs what the file asks for
+COPY --from=source /ethrex/rust-toolchain.toml ./
+RUN rustup toolchain install
 
-RUN curl -L -o /usr/bin/solc https://github.com/ethereum/solidity/releases/download/v0.8.29/solc-static-linux \
+COPY --from=planner /ethrex/recipe.json ./recipe.json
+# ethrexdb is in the upstream images. Without it, this build can't open their EthrexDB datadirs
+RUN cargo chef cook --release --features ethrexdb --recipe-path recipe.json
+
+RUN curl -L -o /usr/bin/solc https://github.com/ethereum/solidity/releases/download/v0.8.31/solc-static-linux \
     && chmod +x /usr/bin/solc
 
 COPY --from=source /ethrex/benches ./benches
@@ -94,7 +99,7 @@ COPY --from=source /ethrex/.git ./.git
 COPY --from=source /ethrex/.cargo/ ./.cargo
 
 ENV COMPILE_CONTRACTS=true
-RUN cargo build --profile release
+RUN cargo build --profile release --features ethrexdb
 
 
 # Pull all binaries into a deploy debian container
