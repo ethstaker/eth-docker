@@ -54,6 +54,7 @@ services:
       - DEFAULT_GRAFFITI=true
       - WEB3SIGNER=false
       - EMBEDDED_VC=false
+      - ENABLE_DIST_ATTESTATION_AGGR=${ENABLE_DIST_ATTESTATION_AGGR:-false}
       - NETWORK=${NETWORK}
       - IPV6=${IPV6:-false}
       - HOST_IP=${HOST_IP:-}

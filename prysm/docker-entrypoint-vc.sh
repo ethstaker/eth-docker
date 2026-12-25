@@ -108,6 +108,12 @@ else
   __graffiti_args=(--graffiti "${GRAFFITI}")
 fi
 
+# Behind Charon, use the values of its proposer config
+if [[ "${CHARON_VC:-}" = "true" ]]; then
+  # shellcheck source=/dev/null
+  source /usr/local/bin/vc-proposer-config.sh prysm
+fi
+
 # Adjust RIGHT after each network's Glamsterdam hardfork
 # MEV Boost implies ePBS builders only on networks that haven't forked yet
 if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(mainnet)$ ]]; then
