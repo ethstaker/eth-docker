@@ -6,7 +6,8 @@ set_value_in_env() {
     if ! grep -qF "${var}" .env 2>/dev/null ; then
       echo "${var}=${!var}" >> .env
     else
-      sed -i'.original' -e "s~^\(${var}[[:space:]]*=[[:space:]]*\).*$~\1${!var}~" .env
+      # A multi-line quoted value, such as MEV_RELAYS, loses its continuation lines first
+      sed -i'.original' -e "/^${var}=\"$/,/^\"$/{/^${var}=/!d;}" -e "s~^\(${var}[[:space:]]*=[[:space:]]*\).*$~\1${!var}~" .env
     fi
   fi
 }
