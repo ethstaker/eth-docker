@@ -64,14 +64,11 @@ jobs:
             CHECKPOINT_SYNC_URL=https://sync-mainnet.beaconcha.in
             MEV_RELAYS=https://0xa15b52576bcbf1072f4a011c0f99f9fb6c66f3e1ff321f11f461d15e31b1cb359caa092c71bbded0bae5b5ea401aab7e@aestus.live
         run: |
-          # Vero is pinned to the Hoodi-only v1.5.0-rc.1 for its ePBS flags.
-          # Remove the pin once Vero 1.5.0 or later is GA for mainnet
           combos='[
             {"labels": ["test-vero"],
              "env": ["CORE_FILES=nimbus-cl-only.yml:vero-vc-only.yml:nethermind.yml:web3signer.yml",
                      "FEE_RECIPIENT=0xDccf8451070a86183eE70D330C4c43b686E9CF86",
-                     "WEB3SIGNER=true",
-                     "VERO_DOCKER_TAG=v1.5.0-rc.1"],
+                     "WEB3SIGNER=true"],
              "test_cl": true, "test_el": true, "test_vc": true},
             {"labels": ["test-caplin"],
              "env": ["CORE_FILES=caplin.yml:erigon.yml:lodestar-vc-only.yml:mev-boost.yml",
