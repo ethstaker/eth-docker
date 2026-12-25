@@ -138,26 +138,17 @@ if [[ "${__mev_active}" -eq 1 || "${EPBS_BUILDERS}" = "true" ]]; then
   esac
   # Compose keeps the newlines of a multi-line EPBS_BUILDER_URLS
   builder_urls="${EPBS_BUILDER_URLS//[[:space:]]/}"
-  # Vero before 1.5.0 exits on these flags. Remove this check once a 1.5.0+ GA release has them
-  __help="$("$@" --help 2>&1 || true)"
-  if [[ "${__help}" != *--builder-urls* ]]; then
-    if [[ -n "${builder_urls}" || -n "${EPBS_MIN_BID}" ]]; then
-      echo "This Vero version does not support ePBS CLI parameters for builder URLs or minimum bid. Ignoring EPBS_BUILDER_URLS and EPBS_MIN_BID."
-      echo "Use \"./ethd keys set-builder\" to configure ePBS builders."
+  if [[ -n "${EPBS_MIN_BID}" ]]; then
+    min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
+    if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
+      __epbs+=" --builder-min-bid ${min_bid_gwei}"
+    else
+      echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
     fi
-  else
-    if [[ -n "${EPBS_MIN_BID}" ]]; then
-      min_bid="$(__normalize_float "${EPBS_MIN_BID}")"
-      if [[ "${min_bid}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-        min_bid_gwei=$(awk -v v="${min_bid}" 'BEGIN{printf "%.0f", v * 1000000000}')
-        __epbs+=" --builder-min-bid ${min_bid_gwei}"
-      else
-        echo "WARNING: EPBS_MIN_BID has an invalid value of \"${EPBS_MIN_BID}\", ignoring"
-      fi
-    fi
-    if [[ -n "${builder_urls}" ]]; then
-      __epbs+=" --builder-urls ${builder_urls}"
-    fi
+  fi
+  if [[ -n "${builder_urls}" ]]; then
+    __epbs+=" --builder-urls ${builder_urls}"
   fi
 else
   __mev_factor="--builder-boost-factor 0"
