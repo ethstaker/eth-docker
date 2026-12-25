@@ -99,8 +99,9 @@ case "${NODE_TYPE}" in
   full)
     case ${NETWORK} in
       mainnet|sepolia)
-        echo "Ethrex does not support full sync on ${NETWORK}. Running an expired node with snap sync"
-        __sync="--syncmode snap"
+        echo "Ethrex does not support full sync on ${NETWORK}. Running a snap sync node with best-effort backfill"
+        echo "On mainnet, Ethrex can backfill to the Byzantium hard fork, not to genesis"
+        __sync="--syncmode snap --history.chain all"
         ;;
       *)
         echo "There is no pre-merge history for ${NETWORK} network, running a full sync as requested"
@@ -110,13 +111,11 @@ case "${NODE_TYPE}" in
     ;;
   pre-merge-expiry)
     echo "Ethrex minimal node with pre-merge history expiry and snap sync"
-    __sync="--syncmode snap"
+    __sync="--syncmode snap --history.chain postmerge"
     ;;
   rolling-expiry)
-    echo "ERROR: Ethrex does not support rolling-expiry yet, or Eth Docker doesn't know how to configure it."
-    echo "Until it does, set \"EL_NODE_TYPE=pre-merge-expiry\" in \".env\""
-    sleep 30
-    exit 1
+    echo "Ethrex minimal node with snap sync. Blocks since the sync are kept, and do not expire"
+    __sync="--syncmode snap"
     ;;
   custom)
     echo "Ethrex default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""

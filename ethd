@@ -3927,6 +3927,14 @@ __migrate_env() {
         value=latest-minimal
         echo "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal"
       fi
+      # Remove after Hegotá
+      if [[ "${__source_ver}" -lt "82" && "${var}" = "EL_NODE_TYPE" && "${value}" =~ ^(pre-merge-expiry|full)$
+            && "${COMPOSE_FILE}" =~ ethrex\.yml && "${network}" =~ ^(mainnet|sepolia)$ ]]; then
+        __final_msg+="\nWARNING: Ethrex now backfills block history with EL_NODE_TYPE=${value}. On mainnet, backfilling to the merge"
+        __final_msg+="\ntakes ~2 weeks and ~1 TB of additional space, and needs a 2 TB disk or larger. \"full\" needs more than that."
+        __final_msg+="\nTo keep disk use as it is, set EL_NODE_TYPE=rolling-expiry in ${__env_file} before running \"${__me} up\"."
+        __final_msg+="\nOnce backfill has started, only a resync can free up the space again.\n"
+      fi
       # Traefik v3.8.1 is the first v3.8 to accept the post-quantum curves in traefik-utils/tls.yml
       if [[ "${__source_ver}" -lt "80" && "${var}" = "TRAEFIK_TAG" && ! "${value}" =~ ^v3\.8(\.[0-9]+)?$ ]]; then
         echo "Changed TRAEFIK_TAG from ${value} to v3.8"
@@ -5437,7 +5445,10 @@ prune-history() {
           choices+=("pre-osaka" "Pre-Osaka expiry")
         fi
         ;;
-      *ethrex.yml*|*xone.yml*)  # no rolling-expiry support yet
+      *ethrex.yml*)
+        choices+=("rolling" "Minimal node, though not rolling expiry")
+        ;;
+      *xone.yml*)  # no rolling-expiry support yet
         ;;
       *)
         choices+=("rolling" "Rolling expiry, keeps ~5 months")
@@ -5554,18 +5565,18 @@ prune-history() {
       ;;
     *ethrex.yml*)
       client="Ethrex"
-      if [[ "${target}" = "rolling" ]]; then
-        echo "${target} expiry is not supported by ${client}, or ${__project_name} doesn't know how to configure it."
-        echo "Aborting."
-        exit 1
+      if [[ "${must_resync}" -eq 1 ]]; then  # More history: Ethrex backfills it, no resync needed
+        echo "${client} can backfill to ${target} expiry without a resync. On mainnet, this takes ~2 weeks and ~1 TB of additional space."
+        echo "Set \"EL_NODE_TYPE=${target}-expiry\" in \"${__env_file}\" and run \"${__me} up\"."
+        echo "Nothing to prune. Aborting."
+        exit 0
       fi
-      if [[ "${must_resync}" -eq 0 ]]; then
-        extra_msg="History can be pruned by ${client} without requiring a full resync. You can observe pruning with \"./ethd logs -f execution\"."
-        prune_marker="/var/lib/ethrex/minimal-node"
-      else
-        extra_msg="To switch to ${target} expiry requires a full resync, which should take 16-24 hours.\nYou can use https://rescuenode.com to keep attesting during resync."
-        prune_marker=""
+      # Ethrex never deletes history, only a resync frees up space
+      extra_msg="To switch to ${target} expiry requires a full resync, which should take 1-2 hours.\nYou can use https://rescuenode.com to keep attesting during resync."
+      if [[ "${target}" = "pre-merge" ]]; then
+        extra_msg+="\nAfter the resync, ${client} backfills history to the merge in the background. On mainnet, this takes ~2 weeks."
       fi
+      prune_marker=""
       ;;
     *xone.yml*)
       client="xOne"
@@ -7220,6 +7231,8 @@ __query_4444() {
   local recent_label=""
   case "${EXECUTION_CLIENT}" in
     ethrex.yml)
+      recent="rolling-expiry"
+      recent_label="Minimal node, though not rolling expiry"
       ;;
     besu.yml)
       recent="rolling-expiry"
