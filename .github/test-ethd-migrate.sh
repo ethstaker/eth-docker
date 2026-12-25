@@ -15,8 +15,8 @@
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
 #
-# Run from the root of an eth-docker checkout. It replaces .env, so only run this in CI or in a
-# scratch checkout, never against a live node.
+# Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
+# .env and its backups back when it exits. Only run this in CI or in a checkout without a live node.
 
 set -uo pipefail
 
@@ -112,8 +112,23 @@ check_no_output() {  # check_no_output <description> <needle> <haystack>
   fi
 }
 
+restore_env() {
+  rm -f .env .env.new .env.source .env.partial .env.tmp .env.bak.*
+  find "${__saved}" -mindepth 1 -maxdepth 1 -exec mv {} . \;
+  rmdir "${__saved}"
+}
+
+# The tests need to start without backups, as ethd repairs .env from the most recent one
+__saved=$(mktemp -d .env.saved.XXXXXX) || exit 1
+for __file in .env .env.new .env.source .env.partial .env.tmp .env.bak.*; do
+  if [[ -e "${__file}" ]]; then
+    mv "${__file}" "${__saved}/" || { echo "Could not move ${__file} aside. Files already moved are in ${__saved}"; exit 1; }
+  fi
+done
+trap restore_env EXIT  # Only now, as it deletes any .env and backups that were not moved
+
 fresh_env() {
-  rm -f .env .env.new .env.source .env.partial .env.bak.*
+  rm -f .env .env.new .env.source .env.partial .env.tmp .env.bak.*
   cp default.env .env
 }
 
@@ -500,10 +515,6 @@ set_in_env CORE_FILES lighthouse.yml:nethermind.yml
 set_in_env EL_NODE_TYPE pre-merge-expiry
 output=$(run_update)
 check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
-
-# Leave a pristine .env behind, the way the checkout had it before this ran
-rm -f .env.new .env.source .env.partial .env.bak.*
-cp default.env .env
 
 echo
 echo "passed: ${__pass}   failed: ${__fail}"
