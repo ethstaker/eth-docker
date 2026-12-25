@@ -14,6 +14,7 @@
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
+# Geth nodes with pre-osaka-expiry get told about rolling expiry for a .env from before ENV_VERSION 83.
 #
 # Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
 # .env and its backups back when it exits. Only run this in CI or in a checkout without a live node.
@@ -515,6 +516,28 @@ set_in_env CORE_FILES lighthouse.yml:nethermind.yml
 set_in_env EL_NODE_TYPE pre-merge-expiry
 output=$(run_update)
 check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
+
+# Remove after Hegotá
+__geth_message="Geth now supports rolling history expiry"
+
+echo "== Geth with pre-osaka-expiry before ENV_VERSION 83 gets told about rolling expiry =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env CORE_FILES lighthouse.yml:geth.yml
+set_in_env EL_NODE_TYPE pre-osaka-expiry
+output=$(run_update)
+check_equals "EL_NODE_TYPE is left alone" "pre-osaka-expiry" "$(get_value EL_NODE_TYPE)"
+check_output "it mentions rolling expiry" "${__geth_message}" "${output}"
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
+check_no_output "it does not repeat the message at ENV_VERSION 83" "${__geth_message}" "${output}"
+
+echo "== Geth with pre-merge-expiry does not get told about rolling expiry =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env CORE_FILES lighthouse.yml:geth.yml
+set_in_env EL_NODE_TYPE pre-merge-expiry
+output=$(run_update)
+check_no_output "it does not mention rolling expiry" "${__geth_message}" "${output}"
 
 echo
 echo "passed: ${__pass}   failed: ${__fail}"
