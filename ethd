@@ -6763,6 +6763,11 @@ __query_validator_client() {
       choices+=("nimbus-vc-only.yml" "Nimbus validator client")
       choices+=("grandine-vc-only.yml" "Grandine validator client")
     fi
+  elif [[ "${__deployment}" = "lido_obol" ]]; then  # Only clients that Obol tests with Charon. Prysm needs REST for it
+    choices+=("teku-vc-only.yml" "Teku validator client")
+    choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
+    choices+=("lodestar-vc-only.yml" "Lodestar validator client")
+    choices+=("nimbus-vc-only.yml" "Nimbus validator client")
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
     choices+=("teku-vc-only.yml" "Teku validator client")
@@ -6901,12 +6906,6 @@ __query_consensus_client() {
     if [[ "${NETWORK}" != "mainnet" ]]; then
       choices+=("nimbus-unified.yml" "Nimbus Unified (Nim) - consensus and execution client - beta")
     fi
-  elif [[ "${__deployment}" = "lido_obol" ]]; then
-    choices+=("lodestar.yml" "Lodestar (Zig/TypeScript) - consensus and validator client")
-    choices+=("nimbus.yml" "Nimbus (Nim) - consensus and validator client")
-    choices+=("teku.yml" "Teku (Java) - consensus and validator client")
-    choices+=("prysm.yml" "Prysm (Go) - consensus and validator client")
-    choices+=("lighthouse.yml" "Lighthouse (Rust) - consensus and validator client")
   else
     choices+=("lodestar.yml" "Lodestar (Zig/TypeScript) - consensus and validator client")
     choices+=("nimbus.yml" "Nimbus (Nim) - consensus and validator client")
@@ -6956,12 +6955,6 @@ __query_consensus_client() {
     __set_local_cl_node consensus
   fi
 
-  if [[ "${__deployment}" = "lido_obol" && "${CONSENSUS_CLIENT}" = "lodestar.yml" ]]; then
-    CONSENSUS_CLIENT="lodestar-cl-only.yml"  # Charon does not handle SSZ
-    VALIDATOR_CLIENT="lodestar-vc-only.yml"
-    CORE_FILES="${CONSENSUS_CLIENT}:${VALIDATOR_CLIENT}"
-  fi
-
   echo "Your consensus client file is:" "${CONSENSUS_CLIENT}"
 }
 
@@ -6994,6 +6987,13 @@ __query_consensus_only_client() {
       choices+=("lighthouse-cl-only.yml" "Lighthouse (Rust) - consensus client")
       choices+=("caplin.yml" "Caplin (Go) - Erigon's built-in CL")
     fi
+  elif [[ "${__deployment}" = "lido_obol" ]]; then  # Only clients that Obol tests with Charon
+    choices+=("lodestar-cl-only.yml" "Lodestar (Zig/TypeScript) - consensus client")
+    choices+=("nimbus-cl-only.yml" "Nimbus (Nim) - consensus client")
+    choices+=("grandine-cl-only.yml" "Grandine (Rust) - consensus client")
+    choices+=("teku-cl-only.yml" "Teku (Java) - consensus client")
+    choices+=("prysm-cl-only.yml" "Prysm (Go) - consensus client")
+    choices+=("lighthouse-cl-only.yml" "Lighthouse (Rust) - consensus client")
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lodestar-cl-only.yml" "Lodestar (Zig/TypeScript) - consensus client")
     choices+=("nimbus-cl-only.yml" "Nimbus (Nim) - consensus client")
@@ -8079,7 +8079,7 @@ __query_epbs_factor() {
   __get_value_from_env "${var}" "${__env_file}" "${var}"
 # If EPBS_BUILD_FACTOR is already set to a non-default value, or MEV Boost is not enabled, or the user is using a CL-only deployment, leave as-is
 # Adjust after Glamsterdam
-  if [[ ( -n "${EPBS_BUILD_FACTOR}" && ! "${EPBS_BUILD_FACTOR}" =~ ^(90|always)$ ) || ( "${MEV_BOOST}" != "true" && ${EPBS_BUILDERS} != "true" ) || "${CONSENSUS_CLIENT}" =~ -cl-only\.yml ]]; then
+  if [[ ( -n "${EPBS_BUILD_FACTOR}" && ! "${EPBS_BUILD_FACTOR}" =~ ^(90|always)$ ) || ( "${MEV_BOOST}" != "true" && ${EPBS_BUILDERS} != "true" ) || ( "${__deployment}" != "lido_obol" && "${CONSENSUS_CLIENT}" =~ -cl-only\.yml ) ]]; then
     return
   fi
 
@@ -8716,7 +8716,7 @@ __config_lido_obol() {
 
   ENABLE_DIST_ATTESTATION_AGGR="true"
 
-  __query_consensus_client
+  __query_consensus_only_client
   __write_vars+=("CL_NODE")
   CL_NODE="http://charon:3600"
   __query_execution_client
