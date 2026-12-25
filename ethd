@@ -7594,7 +7594,8 @@ https://builder-hoodi.pk910.de
         ;;
       mainnet)
         EPBS_BUILDER_URLS='"
-https://relay.ultrasound.money
+https://relay.ultrasound.money,
+https://zeusrelay.xyz
 "'
         ;;
     esac
@@ -7787,6 +7788,7 @@ https://relay.ultrasound.money
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
           ['Ultra Sound']="https://relay.ultrasound.money"
           ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
+          ['Zeus']="https://zeusrelay.xyz"
         )
         choices=(
 #          "Aestus" "" "${aestus_default}"
@@ -7797,6 +7799,7 @@ https://relay.ultrasound.money
 #          "Titan Regional" "" "${titan_regional_default}"
           "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
           "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
+          "Zeus" "(unfiltered)" "${zeus_default}"
         )
         ;;
     esac
