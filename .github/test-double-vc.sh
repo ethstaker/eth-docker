@@ -51,6 +51,30 @@ check "prysm.yml:lodestar.yml:nimbus.yml" 1
 check "grandine.yml:lighthouse-vc-only.yml" 1
 check "grandine-plugin.yml:nethermind.yml:lighthouse-vc-only.yml" 1
 
+# "ethd config" for Lido Obol asks for a CL and a VC. Every combination has to end up with exactly one VC
+__write_vars=()
+# shellcheck disable=SC2034  # The menus read it
+NETWORK=hoodi
+__deployment=lido_obol
+__menu_picks() {  # __menu_picks <query function>, prints the files its menu offers
+  local arg
+  # shellcheck disable=SC2329  # The menus call it
+  whiptail() { for arg in "$@"; do [[ "${arg}" = *.yml ]] && echo "${arg}" >&4; done; return 0; }
+  "$1" 4>&1 >/dev/null
+}
+for cl in $(__menu_picks __query_consensus_only_client); do
+  for vc in $(__menu_picks __query_validator_client); do
+    whiptail() { echo "${pick}" >&2; }
+    pick="${cl}"; __query_consensus_only_client >/dev/null
+    pick="${vc}"; __query_validator_client >/dev/null
+    check "${CORE_FILES}:geth.yml:lido-obol.yml" 0
+  done
+done
+if [[ ! "$(declare -f __config_lido_obol)" =~ __query_consensus_only_client.*__query_validator_client ]]; then
+  echo "FAIL - Lido Obol config does not use the CL-only and VC-only menus"
+  failures=$(( failures + 1 ))
+fi
+
 # Remove after Glamsterdam
 # Before 79, grandine-plugin.yml had no VC. "update" has to get past the check to rename it
 echo "ENV_VERSION=78" > "${__env_file}"
