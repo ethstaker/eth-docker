@@ -13,6 +13,7 @@
 # grandine-plugin.yml becomes grandine-plugin-cl-only.yml for a .env from before ENV_VERSION 79.
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
+# Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
 #
 # Run from the root of an eth-docker checkout. It replaces .env, so only run this in CI or in a
 # scratch checkout, never against a live node.
@@ -466,6 +467,39 @@ fresh_env
 set_in_env TRAEFIK_TAG v3.7
 output=$(run_update)
 check_equals "v3.7 set after the migration stays" "v3.7" "$(get_value TRAEFIK_TAG)"
+
+# Remove after Hegotá
+__ethrex_warning="Ethrex now backfills block history"
+
+echo "== Ethrex with pre-merge-expiry before ENV_VERSION 82 gets a warning about backfill =="
+fresh_env
+set_in_env ENV_VERSION 81
+set_in_env NETWORK mainnet
+set_in_env CORE_FILES lighthouse.yml:ethrex.yml
+set_in_env EL_NODE_TYPE pre-merge-expiry
+output=$(run_update)
+check_equals "EL_NODE_TYPE is left alone" "pre-merge-expiry" "$(get_value EL_NODE_TYPE)"
+check_output "it warns about backfill" "${__ethrex_warning}" "${output}"
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
+check_no_output "it does not repeat the warning at ENV_VERSION 82" "${__ethrex_warning}" "${output}"
+
+echo "== Ethrex with rolling-expiry gets no warning about backfill =="
+fresh_env
+set_in_env ENV_VERSION 81
+set_in_env NETWORK mainnet
+set_in_env CORE_FILES lighthouse.yml:ethrex.yml
+set_in_env EL_NODE_TYPE rolling-expiry
+output=$(run_update)
+check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
+
+echo "== Other clients with pre-merge-expiry get no warning about backfill =="
+fresh_env
+set_in_env ENV_VERSION 81
+set_in_env NETWORK mainnet
+set_in_env CORE_FILES lighthouse.yml:nethermind.yml
+set_in_env EL_NODE_TYPE pre-merge-expiry
+output=$(run_update)
+check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
 
 # Leave a pristine .env behind, the way the checkout had it before this ran
 rm -f .env.new .env.source .env.partial .env.bak.*
