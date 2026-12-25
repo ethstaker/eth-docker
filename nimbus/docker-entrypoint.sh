@@ -230,6 +230,9 @@ fi
 if [[ "${MEV_BOOST}" = "true" && "${NETWORK}" =~ ^(mainnet)$ ]]; then
   __mev_active=1
 else
+  if [[ "${MEV_BOOST}" = "true" ]]; then
+    echo "MEV_BOOST is true, but MEV Boost is not used on ${NETWORK}. Ignoring it."
+  fi
   __mev_active=0
 fi
 
@@ -247,9 +250,9 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
     if [[ "${__mev_active}" -eq 1 ]]; then
       if [[ "${EPBS_BUILDERS}" = "false" ]]; then
         echo "ePBS builders are meant to be disabled, but MEV Boost is true, which will enable them anyway."
-        echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork to fix this."
+        echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork on January 26th 2027 to fix this."
       else
-        echo "Update Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost."
+        echo "Update Eth Docker again after mainnet Glamsterdam hard fork on January 26th 2027 to remove MEV Boost."
       fi
     fi
     if [[ "${EPBS_BUILDERS}" = "true" ]]; then
@@ -311,7 +314,7 @@ if [[ "${EMBEDDED_VC}" = "true" ]]; then
       done
       if [[ "${__mev_active}" -eq 1 ]]; then
         echo "You have ePBS builder URLs, which pre-Glamsterdam are configured alongside MEV Boost on Nimbus."
-        echo "Update Eth Docker again after Glamsterdam to remove the mev-boost URL."
+        echo "Update Eth Docker again after Glamsterdam on January 26th 2027 to remove the mev-boost URL."
       fi
     fi
   else

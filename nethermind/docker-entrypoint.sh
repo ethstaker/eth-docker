@@ -417,9 +417,9 @@ if [[ "${COMPOSE_FILE}" =~ grandine-plugin(-allin1|-cl-only)?\.yml ]]; then
       if [[ "${__mev_active}" -eq 1 ]]; then
         if [[ "${EPBS_BUILDERS}" = "false" ]]; then
           echo "ePBS builders are meant to be disabled, but MEV Boost is true, which will enable them anyway."
-          echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork to fix this."
+          echo "Update Eth Docker again after ${NETWORK}'s Glamsterdam hard fork on January 26th 2027 to fix this."
         else
-          echo "Update Eth Docker again after mainnet Glamsterdam hard fork, expected December 2026, to remove MEV Boost."
+          echo "Update Eth Docker again after mainnet Glamsterdam hard fork on January 26th 2027 to remove MEV Boost."
         fi
       fi
       if [[ "${EPBS_BUILDERS}" = "true" ]]; then
