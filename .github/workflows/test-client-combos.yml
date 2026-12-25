@@ -58,6 +58,11 @@ jobs:
         env:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           EVENT: ${{ github.event_name }}
+          # MEV Boost is only used on mainnet. Remove this after Glamsterdam on January 26th 2027
+          MAINNET_MEV: >-
+            MEV_BOOST=true NETWORK=mainnet EPBS_BUILD_FACTOR=90 EPBS_MIN_BID=0.05
+            CHECKPOINT_SYNC_URL=https://sync-mainnet.beaconcha.in
+            MEV_RELAYS=https://0xa15b52576bcbf1072f4a011c0f99f9fb6c66f3e1ff321f11f461d15e31b1cb359caa092c71bbded0bae5b5ea401aab7e@aestus.live
         run: |
           # Vero is pinned to the Hoodi-only v1.5.0-rc.1 for its ePBS flags.
           # Remove the pin once Vero 1.5.0 or later is GA for mainnet
@@ -173,7 +178,7 @@ jobs:
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=maxprofit",
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=always",
             "MEV_BOOST=true EPBS_BUILDERS=true EPBS_BUILD_FACTOR=local",
-            "MEV_BOOST=true EPBS_MIN_BID=0.1 EPBS_BUILDER_URLS=https://hoodi.titanrelay.xyz,https://hoodi.aestus.live",
+            "'"${MAINNET_MEV}"'",
             "MEV_BOOST=false EPBS_MIN_BID=0.1 EPBS_BUILDER_URLS=https://hoodi.titanrelay.xyz,https://hoodi.aestus.live",
             "MAX_BLOBS=6",
             "CL_MAX_PEER_COUNT=100 CL_MIN_PEER_COUNT=20 EL_MAX_PEER_COUNT=10",
