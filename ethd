@@ -7592,6 +7592,11 @@ https://hoodi.zeusrelay.xyz,
 https://builder-hoodi.pk910.de
 "'
         ;;
+      mainnet)
+        EPBS_BUILDER_URLS='"
+https://relay.ultrasound.money
+"'
+        ;;
     esac
     __final_msg+="\nSSV always gets ePBS block building bids via P2P."
     case "${SSV_CLIENT}" in
@@ -7647,28 +7652,29 @@ https://builder-hoodi.pk910.de
     EPBS_BUILDERS="true"
     case "${NETWORK}" in
       mainnet)
-#        builders=(
+# Other builders have not announced their mainnet URLs yet
+        builders=(
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
 #          ['nflaig']="https://builder.nflaig.dev"
-#          ['Ultra Sound']="https://relay.ultrasound.money"
-#          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
-#        )
+          ['Ultra Sound']="https://relay.ultrasound.money"
+          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
+        )
 #        optional_builders=(
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']='https://regional.titanrelay.xyz'
 #        )
-#        choices=(
+        choices=(
 #          "Aestus" "" "${aestus_default}"
 #          "Bombora" "" "${bombora_default}"
 #          "Flashbots" "" "${flashbots_default}"
 #          "nflaig" "" "${nflaig_default}"
-#          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-#          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
+          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
+          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
 #          "Titan Global" "(optional, unfiltered)" "${titan_global_default}"
 #          "Titan Regional" "(optional)" "${titan_regional_default}"
-#        )
+        )
 #        message_mandatory="mandatory "
         ;;
       hoodi)
@@ -7700,11 +7706,6 @@ https://builder-hoodi.pk910.de
         return 0
         ;;
     esac
-# Don't carry builder URLs across networks
-# Remove this as mainnet gains choices()
-    if [[ "${__network_change}" -eq 1 ]]; then
-      EPBS_BUILDER_URLS=""
-    fi
   else  # Not lido_ deployment
     message="Do you want to use ePBS Builders?"
     if [[ "${MEV_BOOST}" = "false" && "${prev_epbs_builders}" = "false" ]]; then
@@ -7776,33 +7777,29 @@ https://builder-hoodi.pk910.de
         )
         ;;
       mainnet)
-#        builders=(
+# Other builders have not announced their mainnet URLs yet
+        builders=(
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
 #          ['nflaig']="https://builder.nflaig.dev"
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
-#          ['Ultra Sound']="https://relay.ultrasound.money"
-#          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
-#        )
-#        choices=(
+          ['Ultra Sound']="https://relay.ultrasound.money"
+          ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
+        )
+        choices=(
 #          "Aestus" "" "${aestus_default}"
 #          "Bombora" "" "${bombora_default}"
 #          "Flashbots" "" "${flashbots_default}"
 #          "nflaig" "(unfiltered)" "${nflaig_default}"
 #          "Titan Global" "(unfiltered)" "${titan_global_default}"
 #          "Titan Regional" "" "${titan_regional_default}"
-#          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-#          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-#        )
+          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
+          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
+        )
         ;;
     esac
-
-# No builder URLs known yet
-    if [[ "${NETWORK}" = "mainnet" && "${__network_change}" -eq 1 ]]; then
-      EPBS_BUILDER_URLS=""
-    fi
   fi
 
   if [ ${#choices[@]} -gt 0 ]; then
