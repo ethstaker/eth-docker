@@ -1068,6 +1068,7 @@ __prep_conffiles() {
     [./alloy-obol]="*.alloy"
     [./ssv-config]="*.yaml"
     [./.eth/dkg_output]="*"
+    [./.eth/vc-config]="*.json"
     [./commit-boost]="cb-config.toml"
     [./tempo]="*.yaml"
     [./erpc]="*.ts"
@@ -2864,6 +2865,20 @@ __migrate_compose_files() {
   if [[ "${__source_ver}" -lt 79 ]]; then
     _from_yml+=("grandine-plugin.yml")
     _to_yml+=("grandine-plugin-cl-only.yml")
+  fi
+# Remove after Hegotá
+# The validator client needs lido-obol-vc.yml with Charon 2.x. Without a VC, that file would be an invalid project
+  if [[ "${__source_ver}" -lt 83 && ":${_compose_files}:" =~ :lido-obol\.yml: && ! "${_compose_files}" =~ lido-obol-vc\.yml ]]; then
+    if [[ ":${_compose_files}:" =~ :(prysm|lighthouse|teku|nimbus|lodestar|grandine)(-vc-only)?\.yml: ]]; then
+      _from_yml+=("lido-obol.yml")
+      _to_yml+=("lido-obol.yml:lido-obol-vc.yml")
+    else
+      __final_msg+="\nWARNING: If this stack has a validator client, add lido-obol-vc.yml to CUSTOM_FILES in ${__env_file}\n"
+    fi
+    __final_msg+="\nIMPORTANT for Lido Obol: Every node in your cluster has to run Charon v2 before Glamsterdam. On mainnet,"
+    __final_msg+="\nthat is January 26th 2027. Check with \"${__me} version\", and coordinate with the other operators."
+    __final_msg+="\nEPBS_BUILDERS, EPBS_BUILDER_URLS, EPBS_MIN_BID and EPBS_BUILD_FACTOR in ${__env_file} have to be the same"
+    __final_msg+="\nfor all operators. Once all nodes run v2, sign these settings together, see default.env\n"
   fi
 
   IFS=":"
@@ -6763,11 +6778,12 @@ __query_validator_client() {
       choices+=("nimbus-vc-only.yml" "Nimbus validator client")
       choices+=("grandine-vc-only.yml" "Grandine validator client")
     fi
-  elif [[ "${__deployment}" = "lido_obol" ]]; then  # Only clients that Obol tests with Charon. Prysm needs REST for it
+  elif [[ "${__deployment}" = "lido_obol" ]]; then  # Only clients that Obol tests with Charon
     choices+=("teku-vc-only.yml" "Teku validator client")
     choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
     choices+=("lodestar-vc-only.yml" "Lodestar validator client")
     choices+=("nimbus-vc-only.yml" "Nimbus validator client")
+    choices+=("prysm-vc-only.yml" "Prysm validator client")
   elif [[ "${arch}" =~ (aarch64|arm64) ]]; then
     choices+=("lighthouse-vc-only.yml" "Lighthouse validator client")
     choices+=("teku-vc-only.yml" "Teku validator client")
@@ -8763,6 +8779,8 @@ __config_lido_obol() {
       ${__as_owner} mkdir -p "./.eth_backup_${EPOCHSECONDS}"
       ${__as_owner} cp -vr ./.eth/charon "./.eth_backup_${EPOCHSECONDS}"
       ${__as_owner} rm -rf ./.eth/charon/*
+      ${__as_owner} cp -vr ./.eth/vc-config "./.eth_backup_${EPOCHSECONDS}"
+      ${__as_owner} rm -rf ./.eth/vc-config/*
       ${__as_owner} cp -v ./.eth/cluster-lock.json "./.eth_backup_${EPOCHSECONDS}" 2>/dev/null || true
       ${__as_owner} rm -f ./.eth/cluster-lock.json
       ${__as_owner} cp -v ./.eth/cluster-definition.json "./.eth_backup_${EPOCHSECONDS}" 2>/dev/null || true
@@ -8786,6 +8804,8 @@ __config_lido_obol() {
         ${__as_owner} mkdir -p "./.eth_backup_${EPOCHSECONDS}"
         ${__as_owner} cp -vr ./.eth/charon "./.eth_backup_${EPOCHSECONDS}"
         ${__as_owner} rm -rf ./.eth/charon/*
+        ${__as_owner} cp -vr ./.eth/vc-config "./.eth_backup_${EPOCHSECONDS}"
+        ${__as_owner} rm -rf ./.eth/vc-config/*
         ${__as_owner} cp -v ./.eth/cluster-lock.json "./.eth_backup_${EPOCHSECONDS}" 2>/dev/null || true
         ${__as_owner} rm -f ./.eth/cluster-lock.json
         ${__as_owner} cp -v ./.eth/cluster-definition.json "./.eth_backup_${EPOCHSECONDS}" 2>/dev/null || true
@@ -8838,7 +8858,7 @@ __config_lido_obol() {
     echo "Obol Loki remote URL is empty, skipping log collection"
   fi
 
-  CORE_FILES+=":lido-obol.yml:lido-obol-alloy.yml"
+  CORE_FILES+=":lido-obol.yml:lido-obol-vc.yml:lido-obol-alloy.yml"
 }
 
 

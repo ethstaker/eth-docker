@@ -14,6 +14,7 @@
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
+# Lido Obol stacks get lido-obol-vc.yml and a message about Charon v2 for a .env from before ENV_VERSION 83.
 #
 # Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
 # .env and its backups back when it exits. Only run this in CI or in a checkout without a live node.
@@ -515,6 +516,30 @@ set_in_env CORE_FILES lighthouse.yml:nethermind.yml
 set_in_env EL_NODE_TYPE pre-merge-expiry
 output=$(run_update)
 check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
+
+# Remove after Hegotá
+__obol_message="Every node in your cluster has to run Charon v2"
+
+echo "== Lido Obol before ENV_VERSION 83 gets lido-obol-vc.yml and a message, once =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env CORE_FILES teku-cl-only.yml:lighthouse-vc-only.yml:reth.yml:lido-obol.yml:lido-obol-alloy.yml
+output=$(run_update)
+check_equals "lido-obol-vc.yml is added" \
+  "teku-cl-only.yml:lighthouse-vc-only.yml:reth.yml:lido-obol.yml:lido-obol-vc.yml:lido-obol-alloy.yml" "$(get_value CORE_FILES)"
+check_output "it asks to upgrade the cluster" "${__obol_message}" "${output}"
+output=$(run_update --refresh-targets)
+check_equals "lido-obol-vc.yml is not added twice" \
+  "teku-cl-only.yml:lighthouse-vc-only.yml:reth.yml:lido-obol.yml:lido-obol-vc.yml:lido-obol-alloy.yml" "$(get_value CORE_FILES)"
+check_no_output "it does not repeat the message" "${__obol_message}" "${output}"
+
+echo "== Lido Obol without a validator client keeps its files =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env CORE_FILES teku-cl-only.yml:reth.yml:lido-obol.yml
+output=$(run_update)
+check_equals "CORE_FILES stays" "teku-cl-only.yml:reth.yml:lido-obol.yml" "$(get_value CORE_FILES)"
+check_output "it says what to add" "add lido-obol-vc.yml to CUSTOM_FILES" "${output}"
 
 echo
 echo "passed: ${__pass}   failed: ${__fail}"

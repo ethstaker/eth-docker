@@ -328,6 +328,11 @@ else
   __graffiti_args=()
 fi
 
+# Obol requires this on a Teku beacon node for block production with Charon
+if [[ "${EMBEDDED_VC}" != "true" && "${ENABLE_DIST_ATTESTATION_AGGR:-}" = "true" ]]; then
+  __graffiti_args+=(--validators-graffiti-client-append-format=DISABLED)
+fi
+
 __strip_empty_args "$@"
 set -- "${__args[@]}"
 

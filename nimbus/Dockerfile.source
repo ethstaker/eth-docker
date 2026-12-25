@@ -50,6 +50,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install 
   gosu \
   adduser \
   bash \
+  jq \
   git \
   git-lfs \
   curl \
@@ -93,6 +94,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install 
   gosu \
   adduser \
   bash \
+  jq \
   curl \
   && gosu nobody true \
   && apt-get clean \
