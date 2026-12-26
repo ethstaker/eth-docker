@@ -38,8 +38,8 @@ if [[ "$TARGET" =~ ^pr-[1-9][0-9]*$ ]]; then
 else
   git checkout "$TARGET"
 fi
-# Ethereum only: leave out the XDCx privacy precompiles, which only XDC mainnet needs
-CARGO_TARGET_DIR=/src/target RUSTFLAGS='-C target-cpu=native --cfg xone_no_xdcx_privacy' cargo build --profile maxperf --locked --bin xone
+# Do not set xone_no_xdcx_privacy: xOne v0.2.21 fails to compile with it, sha3 goes missing
+CARGO_TARGET_DIR=/src/target RUSTFLAGS='-C target-cpu=native' cargo build --profile maxperf --locked --bin xone
 mkdir -p /src/bin
 cp /src/target/maxperf/xone /src/bin/xone
 EOF
