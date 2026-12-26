@@ -33,7 +33,7 @@ if [[ "$TARGET" =~ ^pr-[1-9][0-9]*$ ]]; then
 else
   git checkout "$TARGET"
 fi
-CROSS_PROFILE=maxperf CARGO_TARGET_DIR=/usr/src/target make
+PROFILE=maxperf CARGO_TARGET_DIR=/usr/src/target make
 EOF
 
 
