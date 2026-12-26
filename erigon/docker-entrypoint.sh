@@ -75,6 +75,12 @@ elif [[ "${NETWORK}" =~ ^https?:// ]]; then
   fi
   config_dir_path="/var/lib/erigon/testnet/${config_dir}"
 fi
+# Erigon refuses to start if commitment history is toggled on an existing DB, so remember that a fresh archive sync
+# had it. This needs to come before "erigon init", which creates chaindata
+if [[ "${NODE_TYPE}" = "archive" && ! -d /var/lib/erigon/chaindata ]]; then
+  touch /var/lib/erigon/archive-commitment-history
+fi
+
 if [[ -n "${config_dir_path}" ]]; then
   if [[ -f "${config_dir_path}/enodes.yaml" ]]; then
     el_bootnodes="$(awk -F'- ' '!/^#/ && NF>1 { split($2, a, /[ \t#]/); if (a[1] != "") printf (first++ ? "," : "") a[1] } END { print "" }' "${config_dir_path}/enodes.yaml")"
@@ -97,6 +103,11 @@ case "${NODE_TYPE}" in
   archive)
     echo "Erigon archive node without pruning"
     __prune="--prune.mode=archive --prune.distance=0"
+    if [[ -f /var/lib/erigon/archive-commitment-history ]]; then
+      __prune+=" --prune.include-commitment-history"
+    else
+      echo "This archive node was synced without commitment history and cannot serve historical eth_getProof. Resync to add it."
+    fi
     ;;
   full)
     echo "Erigon full node without history expiry"
