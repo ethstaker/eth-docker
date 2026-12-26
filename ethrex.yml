@@ -20,6 +20,8 @@ services:
         - DOCKER_TAG=${ETHREX_DOCKER_TAG:-latest}
         - DOCKER_REPO=${ETHREX_DOCKER_REPO:-ghcr.io/lambdaclass/ethrex}
     stop_grace_period: 5m
+    security_opt:
+      - seccomp=unconfined  # Docker's default seccomp profile blocks io_uring
     image: ethrex:local
     pull_policy: never
     user: ethrex
@@ -27,6 +29,7 @@ services:
       - JWT_SECRET=${JWT_SECRET:-}
       - EL_EXTRAS=${EL_EXTRAS:-}
       - NODE_TYPE=${EL_NODE_TYPE:-pre-merge-expiry}
+      - ETHREX_SNAPSHOT=${ETHREX_SNAPSHOT:-}
       - NETWORK=${NETWORK}
       - IPV6=${IPV6:-false}
       - HOST_IP=${HOST_IP:-}
