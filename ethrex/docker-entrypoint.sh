@@ -92,22 +92,14 @@ fi
 
 case "${NODE_TYPE}" in
   archive)
-    echo "Ethrex does not support running an archive node; or Eth Docker doesn't know how"
-    sleep 30
-    exit 1
+    echo "Ethrex archive node without pruning"
+    # The snapshots are sparse, and the mode can't change once the archive exists. Sparse serves all historical RPC calls
+    __archive="--storage-backend ethrexdb --archive --archive.mode sparse"
+    __sync="--syncmode full ${__archive} --archive.bulk-ingest"
     ;;
   full)
-    case ${NETWORK} in
-      mainnet|sepolia)
-        echo "Ethrex does not support full sync on ${NETWORK}. Running a snap sync node with best-effort backfill"
-        echo "On mainnet, Ethrex can backfill to the Byzantium hard fork, not to genesis"
-        __sync="--syncmode snap --history.chain all"
-        ;;
-      *)
-        echo "There is no pre-merge history for ${NETWORK} network, running a full sync as requested"
-        __sync="--syncmode full"
-        ;;
-    esac
+    echo "Ethrex full node without history expiry, using full sync from genesis"
+    __sync="--syncmode full"
     ;;
   pre-merge-expiry)
     echo "Ethrex minimal node with pre-merge history expiry and snap sync"
@@ -133,6 +125,31 @@ case "${NODE_TYPE}" in
     exit 1
     ;;
 esac
+
+# Amount of block history to restore with the snapshot. Snapshots are only published for mainnet
+case "${ETHREX_SNAPSHOT}" in
+  ""|false) __history="";;
+  true) __history="all";;
+  *) __history="${ETHREX_SNAPSHOT}";;
+esac
+
+# Restore a snapshot if this is a fresh sync, or continue an interrupted restore. The container restarts when it is done
+if [[ "${NODE_TYPE}" = "archive" && "${NETWORK}" = "mainnet" ]]; then
+  if [[ -d /var/lib/ethrex/mainnet/.snapshot_sync && -z "${__history}" ]]; then
+    echo "ERROR: An Ethrex snapshot restore was interrupted, and \"ETHREX_SNAPSHOT\" is now disabled in \".env\""
+    echo "Set it again to continue the restore, or run \"./ethd resync-execution\" to sync without a snapshot"
+    sleep 30
+    exit 1
+  fi
+  if [[ -n "${__history}" ]] \
+      && [[ -d /var/lib/ethrex/mainnet/.snapshot_sync || ! -f /var/lib/ethrex/mainnet/ethrexdb.dat ]]; then
+    echo "Restoring Ethrex archive snapshot with block history \"${__history}\""
+# Word splitting is desired for the command line parameters
+# shellcheck disable=SC2086
+    exec ethrex archive snapshot-sync --manifest-url https://snapshots.ethrex.xyz/mainnet/v1/manifest.json \
+      ${__network} --datadir /var/lib/ethrex ${__archive} --history "${__history}"
+  fi
+fi
 
 __strip_empty_args "$@"
 set -- "${__args[@]}"

@@ -3928,12 +3928,21 @@ __migrate_env() {
         echo "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal"
       fi
       # Remove after Hegotá
-      if [[ "${__source_ver}" -lt "82" && "${var}" = "EL_NODE_TYPE" && "${value}" =~ ^(pre-merge-expiry|full)$
+      if [[ "${__source_ver}" -lt "82" && "${var}" = "EL_NODE_TYPE" && "${value}" = "pre-merge-expiry"
             && "${COMPOSE_FILE}" =~ ethrex\.yml && "${network}" =~ ^(mainnet|sepolia)$ ]]; then
         __final_msg+="\nWARNING: Ethrex now backfills block history with EL_NODE_TYPE=${value}. On mainnet, backfilling to the merge"
-        __final_msg+="\ntakes ~2 weeks and ~1 TB of additional space, and needs a 2 TB disk or larger. \"full\" needs more than that."
+        __final_msg+="\ntakes ~2 weeks and ~1 TB of additional space, and needs a 2 TB disk or larger."
         __final_msg+="\nTo keep disk use as it is, set EL_NODE_TYPE=rolling-expiry in ${__env_file} before running \"${__me} up\"."
         __final_msg+="\nOnce backfill has started, only a resync can free up the space again.\n"
+      fi
+      # Remove after Hegotá
+      if [[ "${__source_ver}" -lt "83" && "${var}" = "EL_NODE_TYPE" && "${value}" = "full"
+            && "${COMPOSE_FILE}" =~ ethrex\.yml && "${network}" =~ ^(mainnet|sepolia)$ ]]; then
+        __final_msg+="\nWARNING: Ethrex v36 or later with EL_NODE_TYPE=full now runs a full sync from genesis, not a snap sync."
+        __final_msg+="\nYour existing database does not have full history, and Ethrex no longer backfills it with this setting."
+        __final_msg+="\nTo get full history, run \"${__me} resync-execution\". This takes far longer than a snap sync."
+        __final_msg+="\nTo keep using snap sync, set EL_NODE_TYPE in ${__env_file} to pre-merge-expiry, which backfills history to the"
+        __final_msg+="\nmerge, or to rolling-expiry, which does not backfill, before running \"${__me} up\".\n"
       fi
       # Traefik v3.8.1 is the first v3.8 to accept the post-quantum curves in traefik-utils/tls.yml
       if [[ "${__source_ver}" -lt "80" && "${var}" = "TRAEFIK_TAG" && ! "${value}" =~ ^v3\.8(\.[0-9]+)?$ ]]; then
@@ -4795,7 +4804,7 @@ resync-execution() {
     *ethrex.yml*)
       el_volume='ethrex-el-data'
       el_client="Ethrex"
-      extra_msg="A full resync should take a few hours.\nYou can use https://rescuenode.com to keep attesting during resync."
+      extra_msg="A full resync should take a few hours, or far longer for a full node, or an archive node without \"ETHREX_SNAPSHOT\".\nYou can use https://rescuenode.com to keep attesting during resync."
       ;;
     *xone.yml*)
       el_volume='xone-el-data'
@@ -7263,9 +7272,7 @@ __query_4444() {
   fi
   choices+=("full" "Full node without expiry, 4TB disk or more")
   if [[ "${__deployment}" = "rpc" ]]; then
-    if [[ "${EXECUTION_CLIENT}" != "ethrex.yml" ]]; then
-      choices+=("archive" "Archive node, 4TB disk or more")
-    fi
+    choices+=("archive" "Archive node, 4TB disk or more")
     choices+=("pre-merge-expiry" "Pre-merge expiry")
     if [[ -n "${recent}" ]]; then
       choices+=("${recent}" "${recent_label}")
@@ -7292,6 +7299,21 @@ __query_reth_snapshot() {
     RETH_SNAPSHOT=true
   else
     RETH_SNAPSHOT=""
+  fi
+}
+
+
+__query_ethrex_snapshot() {
+  if [[ "${EXECUTION_CLIENT}" != "ethrex.yml" || "${NETWORK}" != "mainnet" || "${EL_NODE_TYPE}" != "archive" ]]; then
+    return
+  fi
+
+  __write_vars+=("ETHREX_SNAPSHOT")
+
+  if whiptail --title "Ethrex snapshot" --yesno "Do you want to speed up Ethrex sync by using a database snapshot?" 10 65; then
+    ETHREX_SNAPSHOT=true
+  else
+    ETHREX_SNAPSHOT=""
   fi
 }
 
@@ -8570,6 +8592,7 @@ __config_rpc() {
   __set_nethermind_log_index  # Remove after Nethermind enables it by default
   __query_4444
   __query_reth_snapshot
+  __query_ethrex_snapshot
   __query_checkpoint_sync
 # Remove RIGHT after Glamsterdam mainnet
   __query_mev

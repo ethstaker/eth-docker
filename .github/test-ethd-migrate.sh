@@ -14,6 +14,7 @@
 # The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
+# Ethrex full nodes get a warning about the change to full sync for a .env from before ENV_VERSION 83.
 #
 # Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
 # .env and its backups back when it exits. Only run this in CI or in a checkout without a live node.
@@ -496,7 +497,7 @@ output=$(run_update)
 check_equals "EL_NODE_TYPE is left alone" "pre-merge-expiry" "$(get_value EL_NODE_TYPE)"
 check_output "it warns about backfill" "${__ethrex_warning}" "${output}"
 output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
-check_no_output "it does not repeat the warning at ENV_VERSION 82" "${__ethrex_warning}" "${output}"
+check_no_output "it does not repeat the warning once ENV_VERSION is current" "${__ethrex_warning}" "${output}"
 
 echo "== Ethrex with rolling-expiry gets no warning about backfill =="
 fresh_env
@@ -515,6 +516,30 @@ set_in_env CORE_FILES lighthouse.yml:nethermind.yml
 set_in_env EL_NODE_TYPE pre-merge-expiry
 output=$(run_update)
 check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
+
+__ethrex_full_warning="now runs a full sync from genesis"
+
+echo "== Ethrex with full before ENV_VERSION 83 gets a warning about full sync =="
+fresh_env
+set_in_env ENV_VERSION 81
+set_in_env NETWORK mainnet
+set_in_env CORE_FILES lighthouse.yml:ethrex.yml
+set_in_env EL_NODE_TYPE full
+output=$(run_update)
+check_equals "EL_NODE_TYPE is left alone" "full" "$(get_value EL_NODE_TYPE)"
+check_output "it warns about full sync" "${__ethrex_full_warning}" "${output}"
+check_no_output "it does not warn about backfill" "${__ethrex_warning}" "${output}"
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
+check_no_output "it does not repeat the warning at ENV_VERSION 83" "${__ethrex_full_warning}" "${output}"
+
+echo "== Ethrex with pre-merge-expiry gets no warning about full sync =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env NETWORK mainnet
+set_in_env CORE_FILES lighthouse.yml:ethrex.yml
+set_in_env EL_NODE_TYPE pre-merge-expiry
+output=$(run_update)
+check_no_output "it does not warn" "${__ethrex_full_warning}" "${output}"
 
 echo
 echo "passed: ${__pass}   failed: ${__fail}"
