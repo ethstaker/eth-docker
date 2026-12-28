@@ -20,6 +20,9 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --providers.file.filename=/etc/traefik/dynamic/tls.yml
+      # Post-quantum only towards HTTPS backends; HTTP backends are unaffected. tls.yml covers the client side.
+      - --serversTransport.minVersion=VersionTLS13
+      - --serversTransport.curvePreferences=X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024,MLKEM1024
       - --certificatesresolvers.letsencrypt.acme.dnschallenge=true
       - --certificatesresolvers.letsencrypt.acme.dnschallenge.provider=route53
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
@@ -32,6 +35,8 @@ services:
       - --metrics
       - --metrics.prometheus
       - --global.sendAnonymousUsage
+      # Drop request headers such as X_Auth_User, which some backends read as X-Auth-User.
+      - --global.aliasHeadersStrategy=delete
     ports:
       - ${HOST_IP:-}:${TRAEFIK_WEB_PORT}:${TRAEFIK_WEB_PORT}/tcp
       - ${HOST_IP:-}:${TRAEFIK_WEB_HTTP_PORT}:${TRAEFIK_WEB_HTTP_PORT}/tcp
