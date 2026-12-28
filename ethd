@@ -7547,14 +7547,13 @@ __query_epbs() {
   local var
   local selected
   local -A builders=()
-  local -A optional_builders=()
   local -a choices=()
   local num_items
   local menu_height
   local builder
   local message
   local default
-  local message_mandatory=""
+  local lido_warning=""
   local aestus_default="ON"
   local bombora_default="ON"
   local flashbots_default="ON"
@@ -7594,6 +7593,7 @@ https://builder-hoodi.pk910.de
         ;;
       mainnet)
         EPBS_BUILDER_URLS='"
+https://builder.nflaig.net,
 https://relay.ultrasound.money,
 https://zeusrelay.xyz
 "'
@@ -7651,6 +7651,9 @@ https://zeusrelay.xyz
 
   if [[ "${__deployment}" =~ lido_ ]]; then
     EPBS_BUILDERS="true"
+    __final_msg+="\nYou are configured to get ePBS block building bids via P2P."
+# TBD: Link the Lido Allowed List GitHub document here as soon as Lido publishes it
+    lido_warning="\n\nBy default, validators take no trusted bids. If you raise max execution payment above 0, for example via VC_EXTRAS, only choose builders that are on Lido's Allowed List, or that do not make trusted bids."
     case "${NETWORK}" in
       mainnet)
 # Other builders have not announced their mainnet URLs yet
@@ -7658,25 +7661,24 @@ https://zeusrelay.xyz
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
-#          ['nflaig']="https://builder.nflaig.dev"
+          ['nflaig']="https://builder.nflaig.net"
+#          ['Titan Global']="https://global.titanrelay.xyz"
+#          ['Titan Regional']="https://regional.titanrelay.xyz"
           ['Ultra Sound']="https://relay.ultrasound.money"
           ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
+          ['Zeus']="https://zeusrelay.xyz"
         )
-#        optional_builders=(
-#          ['Titan Global']="https://global.titanrelay.xyz"
-#          ['Titan Regional']='https://regional.titanrelay.xyz'
-#        )
         choices=(
-#          "Aestus" "" "${aestus_default}"
-#          "Bombora" "" "${bombora_default}"
-#          "Flashbots" "" "${flashbots_default}"
-#          "nflaig" "" "${nflaig_default}"
-          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-          "Ultra Sound Filtered" "" "${ultrasound_filtered_default}"
-#          "Titan Global" "(optional, unfiltered)" "${titan_global_default}"
-#          "Titan Regional" "(optional)" "${titan_regional_default}"
+#          "Aestus" "(trusted bids)" "${aestus_default}"
+#          "Bombora" "(trusted bids)" "${bombora_default}"
+#          "Flashbots" "(trusted bids)" "${flashbots_default}"
+          "nflaig" "(unfiltered, no trusted bids)" "${nflaig_default}"
+          "Ultra Sound" "(unfiltered, trusted bids)" "${ultrasound_default}"
+          "Ultra Sound Filtered" "(trusted bids)" "${ultrasound_filtered_default}"
+          "Zeus" "(unfiltered, trusted bids)" "${zeus_default}"
+#          "Titan Global" "(unfiltered, trusted bids)" "${titan_global_default}"
+#          "Titan Regional" "(trusted bids)" "${titan_regional_default}"
         )
-#        message_mandatory="mandatory "
         ;;
       hoodi)
         builders=(
@@ -7686,23 +7688,24 @@ https://zeusrelay.xyz
           ['nflaig']="https://builder-hoodi.nflaig.dev"
           ['Titan']="https://hoodi.titanrelay.xyz"
           ['Ultra Sound']="https://relay-hoodi.ultrasound.money"
+          ['Zeus']="https://hoodi.zeusrelay.xyz"
           ['pk910']="https://builder-hoodi.pk910.de"
         )
         choices=(
-          "Aestus" "(unfiltered)" "${aestus_default}"
-          "Bombora" "(unfiltered)" "${bombora_default}"
-          "Flashbots" "(unfiltered)" "${flashbots_default}"
-          "nflaig" "(unfiltered)" "${nflaig_default}"
-          "Titan" "(unfiltered)" "${titan_global_default}"
-          "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
-          "pk910" "(unfiltered)" "${pk910_default}"
+          "Aestus" "(unfiltered, trusted bids)" "${aestus_default}"
+          "Bombora" "(unfiltered, trusted bids)" "${bombora_default}"
+          "Flashbots" "(unfiltered, trusted bids)" "${flashbots_default}"
+          "nflaig" "(unfiltered, no trusted bids)" "${nflaig_default}"
+          "Titan" "(unfiltered, trusted bids)" "${titan_global_default}"
+          "Ultra Sound" "(unfiltered, trusted bids)" "${ultrasound_default}"
+          "Zeus" "(unfiltered, trusted bids)" "${zeus_default}"
+          "pk910" "(unfiltered, trusted bids)" "${pk910_default}"
         )
         ;;
       *)
         echo "No builder URLs configured for ${NETWORK}"
         EPBS_BUILDERS=true
         EPBS_BUILDER_URLS=""
-        __final_msg+="\nYou are configured to get ePBS block building bids via P2P."
         __final_msg+="\nIf you also want direct bids, please set \"EPBS_BUILDER_URLS\" in \"${__env_file}\""
         return 0
         ;;
@@ -7783,7 +7786,7 @@ https://zeusrelay.xyz
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
 #          ['Flashbots']="https://boost-relay.flashbots.net"
-#          ['nflaig']="https://builder.nflaig.dev"
+          ['nflaig']="https://builder.nflaig.net"
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
           ['Ultra Sound']="https://relay.ultrasound.money"
@@ -7794,7 +7797,7 @@ https://zeusrelay.xyz
 #          "Aestus" "" "${aestus_default}"
 #          "Bombora" "" "${bombora_default}"
 #          "Flashbots" "" "${flashbots_default}"
-#          "nflaig" "(unfiltered)" "${nflaig_default}"
+          "nflaig" "(unfiltered)" "${nflaig_default}"
 #          "Titan Global" "(unfiltered)" "${titan_global_default}"
 #          "Titan Regional" "" "${titan_regional_default}"
           "Ultra Sound" "(unfiltered)" "${ultrasound_default}"
@@ -7806,50 +7809,39 @@ https://zeusrelay.xyz
   fi
 
   if [ ${#choices[@]} -gt 0 ]; then
-# We have builders(), maybe optional_builders(), and choices(). Prompt user and construct EPBS_BUILDER_URLS
+# We have builders() and choices(). Prompt user and construct EPBS_BUILDER_URLS
     num_items=$(( ${#choices[@]} / 3 ))
     menu_height=$(( 8 + num_items ))
+    if [[ -n "${lido_warning}" ]]; then
+      menu_height=$(( menu_height + 5 ))
+    fi
 
-    while true; do
+    selected=$(whiptail --title "Builder list" --checklist \
+      "Choose builders for direct bids (use spacebar to unselect)${lido_warning}" "${menu_height}" 65 "${num_items}" \
+      "${choices[@]}" \
+      3>&1 1>&2 2>&3)
+
+    if [[ -z "${selected}" ]]; then
+      echo "You have chosen to get builder bids via P2P only"
+      EPBS_BUILDER_URLS=""
+    else
       EPBS_BUILDER_URLS='"'$'\n'
-      selected=$(whiptail --title "Builder list" --checklist \
-        "Choose builders for direct bids (use spacebar to unselect)" "${menu_height}" 65 "${num_items}" \
-        "${choices[@]}" \
-        3>&1 1>&2 2>&3)
-
-      if [[ -z "${selected}" ]]; then
-        if [[ "${__deployment}" =~ lido_ ]]; then
-          whiptail --msgbox "At least one ${message_mandatory}builder should be chosen" 10 65
-          continue
-        fi
-        echo "You have chosen to get builder bids via P2P only"
-        EPBS_BUILDER_URLS=""
-        break
-      fi
-
       for builder in "${!builders[@]}"; do
         if [[ ${selected} =~ \"${builder}\" ]]; then
           EPBS_BUILDER_URLS+="${builders[$builder]},"$'\n'
         fi
       done
-
-      for builder in "${!optional_builders[@]}"; do
-        if [[ ${selected} =~ \"${builder}\" ]]; then
-          EPBS_BUILDER_URLS+="${optional_builders[$builder]},"$'\n'
-        fi
-      done
   # Remove trailing comma and add closing quote
       EPBS_BUILDER_URLS="${EPBS_BUILDER_URLS%,$'\n'}"$'\n'
       EPBS_BUILDER_URLS+='"'
-      break
-    done
+    fi
   fi
 
   if [[ -z "${EPBS_BUILDER_URLS}" ]]; then
     __final_msg+="\nIf you also want direct bids, please set \"EPBS_BUILDER_URLS\" in \"${__env_file}\""
   else
     echo "Your ePBS builder(s): ${EPBS_BUILDER_URLS}"
-    __final_msg+="\nYou are also configured to get block building bids directly from builder(s)."
+    __final_msg+="\nYou are also configured to get block building bids directly from builder(s).${lido_warning}"
   fi
 }
 
