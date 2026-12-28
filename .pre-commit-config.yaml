@@ -64,7 +64,7 @@ repos:
 
   # Dockerfiles
   - repo: https://github.com/hadolint/hadolint
-    rev: 1e102c0188d9fd76cb9f9ab34273a7d2ed7b3c44
+    rev: d388fb4a81d240029b25d3c36eb8bccba22ddf5f
     hooks:
       - id: hadolint-docker
 
