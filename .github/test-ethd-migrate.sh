@@ -11,7 +11,8 @@
 # mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77 and
 # Hoodi for one from before ENV_VERSION 81, and
 # grandine-plugin.yml becomes grandine-plugin-cl-only.yml for a .env from before ENV_VERSION 79.
-# The stale ethlambda beacon image tag becomes latest-minimal for a .env from before ENV_VERSION 80.
+# The stale ethlambda beacon image tag becomes latest for a .env from before ENV_VERSION 80, and
+# latest-minimal, which ethlambda v3 no longer has, becomes latest for one from before ENV_VERSION 83.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
 #
@@ -440,13 +441,13 @@ output=$(run_update)
 check_equals "both changes are applied" "grandine-plugin-cl-only.yml:reth.yml" "$(get_value CORE_FILES)"
 
 # Remove after Glamsterdam
-echo "== ETHLAMBDA_DOCKER_TAG beacon before ENV_VERSION 80 becomes latest-minimal =="
+echo "== ETHLAMBDA_DOCKER_TAG beacon before ENV_VERSION 80 becomes latest =="
 fresh_env
 set_in_env ENV_VERSION 79
 set_in_env ETHLAMBDA_DOCKER_TAG beacon
 output=$(run_update)
-check_equals "beacon becomes latest-minimal" "latest-minimal" "$(get_value ETHLAMBDA_DOCKER_TAG)"
-check_output "it says so" "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal" "${output}"
+check_equals "beacon becomes latest" "latest" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+check_output "it says so" "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest" "${output}"
 
 echo "== Other ETHLAMBDA_DOCKER_TAG values before ENV_VERSION 80 stay =="
 fresh_env
@@ -460,6 +461,22 @@ fresh_env
 set_in_env ETHLAMBDA_DOCKER_TAG beacon
 output=$(run_update)
 check_equals "beacon set after the migration stays" "beacon" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+
+# Remove after Hegotá
+echo "== ETHLAMBDA_DOCKER_TAG latest-minimal before ENV_VERSION 83 becomes latest =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env ETHLAMBDA_DOCKER_TAG latest-minimal
+output=$(run_update)
+check_equals "latest-minimal becomes latest" "latest" "$(get_value ETHLAMBDA_DOCKER_TAG)"
+check_output "it says so" "Changed ETHLAMBDA_DOCKER_TAG from latest-minimal to latest" "${output}"
+
+echo "== A pinned minimal ETHLAMBDA_DOCKER_TAG before ENV_VERSION 83 stays =="
+fresh_env
+set_in_env ENV_VERSION 82
+set_in_env ETHLAMBDA_DOCKER_TAG 2.0.1-minimal
+output=$(run_update)
+check_equals "a pinned minimal tag stays" "2.0.1-minimal" "$(get_value ETHLAMBDA_DOCKER_TAG)"
 
 echo "== TRAEFIK_TAG before ENV_VERSION 80 becomes v3.8, with a warning for Traefik users =="
 fresh_env
