@@ -280,10 +280,9 @@ case "${NODE_TYPE}" in
     esac
     ;;
   rolling-expiry)
-    echo "ERROR: Geth does not support rolling-expiry yet, or Eth Docker doesn't know how to configure it."
-    echo "Until it does, set \"EL_NODE_TYPE=pre-osaka-expiry\" in \".env\""
-    sleep 30
-    exit 1
+    # 33_024 epochs = 1056768 slots / blocks
+    echo "Geth minimal node with rolling history expiry, keeps ~5 months"
+    __prune="--history.chain recent --history.blocks 1056768"
     ;;
   custom)
     echo "Geth default block retention; adjust as desired by \"EL_EXTRAS\" in \".env\""
