@@ -2790,6 +2790,14 @@ __source_build() {
         __docompose build --pull --no-cache validator
       fi
       ;;
+    *ethlambda-vc-only.yml*)
+      # ethlambda-cl-only.yml shares the ethlambda:local image and already rebuilt it above
+      var="ETHLAMBDA_DOCKERFILE"
+      __get_value_from_env "${var}" "${__env_file}" "value"
+      if [[ "${value}" = "Dockerfile.source" && ! "${COMPOSE_FILE}" =~ ethlambda-cl-only\.yml ]]; then
+        __docompose build --pull --no-cache validator
+      fi
+      ;;
     *vero-vc-only.yml*)
       var="VERO_DOCKERFILE"
       __get_value_from_env "${var}" "${__env_file}" "value"
@@ -3924,8 +3932,14 @@ __migrate_env() {
       # Remove after Glamsterdam
       # The beacon tag stopped getting updates before ethlambda v1. Other tags were chosen on purpose and stay
       if [[ "${__source_ver}" -lt "80" && "${var}" = "ETHLAMBDA_DOCKER_TAG" && "${value}" = "beacon" ]]; then
-        value=latest-minimal
-        echo "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest-minimal"
+        value=latest
+        echo "Changed ETHLAMBDA_DOCKER_TAG from beacon to latest"
+      fi
+      # Remove after Hegotá
+      # ethlambda v3 has no minimal image, the regular one no longer has an embedded execution client
+      if [[ "${__source_ver}" -lt "83" && "${var}" = "ETHLAMBDA_DOCKER_TAG" && "${value}" = "latest-minimal" ]]; then
+        value=latest
+        echo "Changed ETHLAMBDA_DOCKER_TAG from latest-minimal to latest"
       fi
       # Remove after Hegotá
       if [[ "${__source_ver}" -lt "82" && "${var}" = "EL_NODE_TYPE" && "${value}" =~ ^(pre-merge-expiry|full)$
@@ -6786,6 +6800,12 @@ __query_validator_client() {
     choices+=("grandine-vc-only.yml" "Grandine validator client")
   fi
 
+  # ethlambda is experimental: Testnets only, and not tested with Rocket Pool or Lido
+  if [[ ! "${__deployment}" =~ ^(rocket|lido) && "${arch}" =~ ^(x86_64|aarch64|arm64)$ \
+      && "${NETWORK}" =~ ^(hoodi|sepolia|ephemery|plataberget)$|^https?:// ]]; then
+    choices+=("ethlambda-vc-only.yml" "ethlambda validator client - experimental")
+  fi
+
   num_items=$(( ${#choices[@]} / 2 ))
   menu_height=$(( 8 + num_items ))
 
@@ -9008,6 +9028,10 @@ version() {
       ;;
     *grandine-vc-only*)
       __docompose exec validator grandine --version
+      echo
+      ;;
+    *ethlambda-vc-only*)
+      __docompose exec validator ethlambda --version
       echo
       ;;
     *vero-vc-only*)

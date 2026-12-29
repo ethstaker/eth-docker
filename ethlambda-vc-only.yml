@@ -1,0 +1,113 @@
+x-logging: &logging
+  logging:
+    driver: ${LOG_DRIVER}
+    options:
+      max-size: ${LOG_MAX_SIZE}
+      max-file: ${LOG_MAX_FILE}
+      tag: ${LOG_TAG}
+
+x-build: &ethlambda-build
+  context: ./ethlambda
+  additional_contexts:
+    ephemery: ./ephemery
+  dockerfile: ${ETHLAMBDA_DOCKERFILE:-Dockerfile.binary}
+  args:
+    - BUILD_TARGET=${ETHLAMBDA_SRC_BUILD_TARGET:-$$(git describe --tags $$(git rev-list --tags --max-count=1))}
+    - SRC_REPO=${ETHLAMBDA_SRC_REPO:-https://github.com/lambdaclass/ethlambda}
+    - DOCKER_TAG=${ETHLAMBDA_DOCKER_TAG:-latest}
+    - DOCKER_REPO=${ETHLAMBDA_DOCKER_REPO:-ghcr.io/lambdaclass/ethlambda}
+
+services:
+  validator:
+    restart: "unless-stopped"
+    build:
+      <<: *ethlambda-build
+    image: ethlambda:local
+    pull_policy: never
+    user: ethlambdavalidator
+    stop_grace_period: 1m
+    volumes:
+      - ethlambdavalidator-data:/var/lib/ethlambda-vc
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - MEV_BOOST=${MEV_BOOST}
+      - EPBS_BUILDERS=${EPBS_BUILDERS}
+      - EPBS_BUILDER_URLS=${EPBS_BUILDER_URLS}
+      - EPBS_BUILD_FACTOR=${EPBS_BUILD_FACTOR}
+      - EPBS_MIN_BID=${EPBS_MIN_BID}
+      - VC_EXTRAS=${VC_EXTRAS:-}
+      - GRAFFITI=${GRAFFITI:-}
+      - DEFAULT_GRAFFITI=${DEFAULT_GRAFFITI:-false}
+      - DOPPELGANGER=${DOPPELGANGER:-false}
+      - ENABLE_DIST_ATTESTATION_AGGR=${ENABLE_DIST_ATTESTATION_AGGR:-false}
+      - NETWORK=${NETWORK}
+      - RUST_LOG=${LOG_LEVEL:-info}
+    networks:
+      default:
+        aliases:
+          # This allows multiple Eth Docker stacks all connected to the same bridge network
+          - ${VC_ALIAS:-vc}
+    <<: *logging
+    entrypoint:
+      - docker-entrypoint-vc.sh
+      - ethlambda
+      - validator
+      - --validators-dir
+      - /var/lib/ethlambda-vc/validators
+      - --secrets-dir
+      - /var/lib/ethlambda-vc/secrets
+      - --beacon-nodes
+      - ${CL_NODE}
+      - --http-address
+      - 0.0.0.0
+      - --metrics-port
+      - "8009"
+      - --suggested-fee-recipient
+      - ${FEE_RECIPIENT}
+      - --enable-keymanager
+      - --keymanager-port
+      - ${KEY_API_PORT:-7500}
+    labels:
+      - metrics.scrape=true
+      - metrics.path=/metrics
+      - metrics.port=8009
+      - metrics.instance=validator
+      - metrics.network=${NETWORK}
+      - logs.collect=true
+
+  validator-keys:
+    profiles: ["tools"]
+    restart: "no"
+    build:
+      context: ./vc-utils
+    image: vc-utils:local
+    pull_policy: never
+    # The API token has 600 permissions. Root copies it,
+    # then switches to the local user's UID or if not provided,
+    # 1000. The UID has to be able to write .eth/validator_keys
+    # for the "keys delete" command.
+    user: root
+    volumes:
+      - ethlambdavalidator-data:/var/lib/ethlambda-vc
+      - ./.eth/validator_keys:/validator_keys
+      - ./.eth/exit_messages:/exit_messages
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}
+      - KEY_API_PORT=${KEY_API_PORT:-7500}
+      - WEB3SIGNER=${WEB3SIGNER:-false}
+      - W3S_NODE=${W3S_NODE}
+      - CL_NODE=${CL_NODE}
+    depends_on:
+      - validator
+    entrypoint:
+      - keymanager.sh
+      - /var/lib/ethlambda-vc/validators/api-token.txt
+      - validator
+
+volumes:
+  ethlambdavalidator-data:
+
+networks:
+  default:
+    enable_ipv6: ${IPV6:-false}

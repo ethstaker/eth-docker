@@ -9,8 +9,8 @@
 # release, and waits for one that is live if there is none yet: a node on an ended iteration is useless.
 # Call with the directory to keep iterations in. Messages go to stderr, the path to stdout.
 # Client images get it from the "ephemery" additional build context, see erigon.yml,
-# ethlambda-cl-only.yml, ethrex.yml, geth.yml, grandine.yml, lighthouse.yml, nethermind.yml, nimbus.yml,
-# nimbus-el.yml, prysm.yml, reth.yml and xone.yml.
+# ethlambda-cl-only.yml, ethlambda-vc-only.yml, ethrex.yml, geth.yml, grandine.yml, lighthouse.yml,
+# nethermind.yml, nimbus.yml, nimbus-el.yml, prysm.yml, reth.yml and xone.yml.
 set -Eeuo pipefail
 
 base_dir="$1"

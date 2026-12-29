@@ -14,7 +14,7 @@ x-build: &ethlambda-build
   args:
     - BUILD_TARGET=${ETHLAMBDA_SRC_BUILD_TARGET:-$$(git describe --tags $$(git rev-list --tags --max-count=1))}
     - SRC_REPO=${ETHLAMBDA_SRC_REPO:-https://github.com/lambdaclass/ethlambda}
-    - DOCKER_TAG=${ETHLAMBDA_DOCKER_TAG:-latest-minimal}
+    - DOCKER_TAG=${ETHLAMBDA_DOCKER_TAG:-latest}
     - DOCKER_REPO=${ETHLAMBDA_DOCKER_REPO:-ghcr.io/lambdaclass/ethlambda}
 
 services:
