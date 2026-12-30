@@ -7,7 +7,7 @@ This follows the [ethdo instructions](https://github.com/wealdtech/ethdo/blob/ma
 
 ## Check whether your validator has a withdrawal address set
 
-[Metrika](https://app.metrika.co/ethereum/dashboard/withdrawals-overview) will let you see whether your validator has a withdrawal address set.
+[beaconcha.in](https://beaconcha.in) will let you see whether your validator has a withdrawal address set.
 If yes, that is where consensus layer rewards will be swept automatically (every 4-5 days at ~500,000 validators total) and where your funds will be sent when exiting.
 
 You can use `./ethd keys list` to get a list of your validator public keys that are currently active on your system.
@@ -90,7 +90,7 @@ everyone piles in at once or should be almost immediate if you have waited.
 
 ## Check whether your validator has a withdrawal address set
 
-Obsessively refresh [Metrika](https://app.metrika.co/ethereum/dashboard/withdrawals-overview) to see whether your validator now has a withdrawal address set.
+Obsessively refresh [beaconcha.in](https://beaconcha.in) to see whether your validator now has a withdrawal address set.
 If yes, that is where consensus layer rewards will be swept automatically every 4-5 days at ~500,000 validators total.
 
 You can use `./ethd keys list` to get a list of your validator public keys that are currently active on your system.
