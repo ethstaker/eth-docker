@@ -18,7 +18,7 @@ The #software channel in [ethstaker Discord](https://discord.gg/ethstaker) is th
 
 ## Contributions
 
-Contributions are highly appreciated. We have [GitPOAPs](https://www.gitpoap.io/gh/eth-educators/eth-docker)! To make your life easier,
+Contributions are highly appreciated. To make your life easier,
 please read the [contribution guidelines](CONTRIBUTING.md) so you can run lint checks locally on pre-commit.
 
 ## License
