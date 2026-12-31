@@ -57,8 +57,11 @@ jobs:
         run: ./ethd update --debug --non-interactive
         env:
           ETHD_FRONTEND: ""  # Exercise the warnings ethd prints after a command
+      # ethd looks for the sudo group, which the runner user isn't in. A new sudo session picks the group up
       - name: Test .env migration edge cases
-        run: ./.github/test-ethd-migrate.sh
+        run: |
+          sudo usermod -aG sudo "${USER}"
+          sudo -E -u "${USER}" ./.github/test-ethd-migrate.sh
       - name: Test double VC check
         run: ./.github/test-double-vc.sh
       - name: Test Obol proposer config
