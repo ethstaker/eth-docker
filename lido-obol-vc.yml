@@ -7,5 +7,5 @@ services:
       - CL_NODE=${CL_NODE}
       - FEE_RECIPIENT=${FEE_RECIPIENT}
     volumes:
-      - .eth/vc-config:/var/lib/charon/vc-config:ro
+      - ./obol/vc-config:/var/lib/charon/vc-config:ro
       - ./obol/vc-proposer-config.sh:/usr/local/bin/vc-proposer-config.sh:ro

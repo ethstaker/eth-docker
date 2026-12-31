@@ -15,7 +15,7 @@
 # latest-minimal, which ethlambda v3 no longer has, becomes latest for one from before ENV_VERSION 83.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
 # Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
-# Lido Obol stacks get lido-obol-vc.yml and a message about Charon v2 for a .env from before ENV_VERSION 83.
+# Lido Obol stacks get lido-obol-vc.yml and a message about Charon v2 for a .env from before ENV_VERSION 84.
 #
 # Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
 # .env and its backups back when it exits. Only run this in CI or in a checkout without a live node.
@@ -537,9 +537,9 @@ check_no_output "it does not warn" "${__ethrex_warning}" "${output}"
 # Remove after Hegotá
 __obol_message="Every node in your cluster has to run Charon v2"
 
-echo "== Lido Obol before ENV_VERSION 83 gets lido-obol-vc.yml and a message, once =="
+echo "== Lido Obol before ENV_VERSION 84 gets lido-obol-vc.yml and a message, once =="
 fresh_env
-set_in_env ENV_VERSION 82
+set_in_env ENV_VERSION 83
 set_in_env CORE_FILES teku-cl-only.yml:lighthouse-vc-only.yml:reth.yml:lido-obol.yml:lido-obol-alloy.yml
 output=$(run_update)
 check_equals "lido-obol-vc.yml is added" \
@@ -552,9 +552,13 @@ check_no_output "it does not repeat the message" "${__obol_message}" "${output}"
 
 echo "== Lido Obol without a validator client keeps its files =="
 fresh_env
-set_in_env ENV_VERSION 82
+set_in_env ENV_VERSION 83
 set_in_env CORE_FILES teku-cl-only.yml:reth.yml:lido-obol.yml
+mkdir -p .eth/vc-config
+echo '{"revision": 1}' > .eth/vc-config/proposer-config.json
 output=$(run_update)
+check_equals "a proposer config from the DKG moves out of .eth" '{"revision": 1}' "$(cat obol/vc-config/proposer-config.json)"
+rm -f obol/vc-config/proposer-config.json
 check_equals "CORE_FILES stays" "teku-cl-only.yml:reth.yml:lido-obol.yml" "$(get_value CORE_FILES)"
 check_output "it says what to add" "add lido-obol-vc.yml to CUSTOM_FILES" "${output}"
 
