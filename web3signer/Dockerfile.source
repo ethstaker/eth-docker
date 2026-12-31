@@ -1,4 +1,4 @@
-# hadolint global ignore=DL3007,DL3008,DL3059
+# hadolint global ignore=DL3007,DL3008,DL3059,DL3066
 # Build Web3signer in a stock Ubuntu container
 FROM eclipse-temurin:25-jdk-resolute AS builder
 

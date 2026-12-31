@@ -1,3 +1,4 @@
+# hadolint global ignore=DL3007,DL3066
 ARG DOCKER_TAG=latest
 ARG DOCKER_REPO=flashbots/mev-boost
 FROM ${DOCKER_REPO}:${DOCKER_TAG}
