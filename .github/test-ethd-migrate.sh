@@ -556,7 +556,15 @@ set_in_env ENV_VERSION 83
 set_in_env CORE_FILES teku-cl-only.yml:reth.yml:lido-obol.yml
 mkdir -p .eth/vc-config
 echo '{"revision": 1}' > .eth/vc-config/proposer-config.json
+__new_lock=0
+if [[ ! -e .eth/cluster-lock.json ]]; then
+  touch .eth/cluster-lock.json
+  __new_lock=1
+fi
 output=$(run_update)
+if [[ "${__new_lock}" -eq 1 ]]; then rm -f .eth/cluster-lock.json; fi
+check_equals "Charon can write to obol/vc-config" "obol/vc-config" \
+  "$(find obol/vc-config -maxdepth 0 \( -user 1000 -o -group 1000 -perm -g+rwx \))"
 check_equals "a proposer config from the DKG moves out of .eth" '{"revision": 1}' "$(cat obol/vc-config/proposer-config.json)"
 rm -f obol/vc-config/proposer-config.json
 check_equals "CORE_FILES stays" "teku-cl-only.yml:reth.yml:lido-obol.yml" "$(get_value CORE_FILES)"

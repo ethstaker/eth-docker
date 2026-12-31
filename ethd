@@ -1085,6 +1085,18 @@ __prep_conffiles() {
     fi
   done
 
+# Charon runs as 1000 and replaces files in here, and so does ethd as the directory owner. Give Charon access through the group
+  if [[ -f ./.eth/cluster-lock.json ]] && ${__as_owner} find ./obol/vc-config -maxdepth 0 \
+      \! \( -user "${__owner}" \( -user 1000 -o -group 1000 -perm -g+rwx \) \) -print -quit | grep -q .; then
+    if [[ "${__cannot_sudo}" -eq 0 ]]; then
+      echo "Fixing ownership of obol/vc-config"
+      ${__auto_sudo} chown "${__owner}:1000" ./obol/vc-config
+      ${__chmod_sudo} chmod u+rwx,g+rwx,o+rx ./obol/vc-config
+    else
+      echo "Ownership of obol/vc-config should be fixed, but this user can't sudo"
+    fi
+  fi
+
 # Charon's DKG always writes the signed proposer config into .eth. Without it, Charon and the validator client would use .env
   if [[ -f ./.eth/vc-config/proposer-config.json && ! -f ./obol/vc-config/proposer-config.json ]]; then
     ${__as_owner} mv ./.eth/vc-config/proposer-config.json ./obol/vc-config/ \
