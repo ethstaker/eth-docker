@@ -6,6 +6,7 @@
 # variable self-referential, which empties COMPOSE_FILE and loses the client choice.
 # They also cover later value migrations, such as the EPBS_BUILD_FACTOR meaning of 100, and the
 # move from MEV_BOOST and MEV_RELAYS to EPBS_BUILDERS and EPBS_BUILDER_URLS after Glamsterdam.
+# Mainnet gets EPBS_BUILDER_URLS before Glamsterdam, and keeps MEV Boost.
 # That move happens for Sepolia below ENV_VERSION 73 and for Hoodi below ENV_VERSION 81.
 # Compose file renames are covered too, and each runs once only, so a file the user adds back stays:
 # mev-boost.yml and commit-boost-pbs.yml leave Sepolia for a .env from before ENV_VERSION 77 and
@@ -334,6 +335,56 @@ check_equals "MEV_BOOST stays true" "true" "$(get_value MEV_BOOST)"
 check_equals "EPBS_BUILDERS stays false" "false" "$(get_value EPBS_BUILDERS)"
 check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
 check_no_output "it does not set builder URLs" "Set ePBS builder URLs" "${output}"
+
+# Adjust RIGHT after each network's Glamsterdam hardfork
+__mainnet_relays="https://0xabc@global.titanrelay.xyz,https://0xabc@boost-relay.flashbots.net"
+__mainnet_list="https://ethstaker.org/epbs-relay-list"
+
+mainnet_mev_env() {  # mainnet_mev_env <env_version> <relays>
+  sepolia_mev_env "$1"
+  set_in_env NETWORK mainnet
+  set_relays "$2"
+}
+
+echo "== MEV Boost on mainnet before ENV_VERSION 85 gets builder URLs and stays on =="
+mainnet_mev_env 84 "${__mainnet_relays},https://0xabc@relay-filtered.ultrasound.money"
+output=$(run_update)
+check_equals "EPBS_BUILDER_URLS holds the builders matching the relays, without unfiltered Ultra Sound" \
+  $'"\nhttps://boost-relay.flashbots.net,\nhttps://relay-filtered.ultrasound.money\n"' "$(get_raw_value EPBS_BUILDER_URLS)"
+check_equals "MEV_BOOST stays true" "true" "$(get_value MEV_BOOST)"
+check_output "MEV_RELAYS is kept" "${__mainnet_relays}" "$(get_raw_value MEV_RELAYS)"
+check_output "it links the relay list" "${__mainnet_list}" "${output}"
+output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
+check_no_output "it does not repeat the message at ENV_VERSION 85" "${__mainnet_list}" "${output}"
+
+echo "== A mainnet .env from before ePBS also gets builder URLs =="
+mainnet_mev_env 60 "https://0xabc@relay.ultrasound.money"
+del_from_env EPBS_BUILDERS
+del_from_env EPBS_BUILDER_URLS
+output=$(run_update)
+check_equals "EPBS_BUILDER_URLS holds the builder matching the relay" \
+  $'"\nhttps://relay.ultrasound.money\n"' "$(get_raw_value EPBS_BUILDER_URLS)"
+check_equals "MEV_BOOST stays true" "true" "$(get_value MEV_BOOST)"
+
+echo "== Mainnet builder URLs the user set are kept =="
+mainnet_mev_env 84 "${__mainnet_relays}"
+set_in_env EPBS_BUILDER_URLS https://example.builder
+output=$(run_update)
+check_equals "EPBS_BUILDER_URLS is left alone" "https://example.builder" "$(get_raw_value EPBS_BUILDER_URLS)"
+check_no_output "it does not say URLs were set" "${__mainnet_list}" "${output}"
+
+echo "== Mainnet without MEV Boost gets no builder URLs =="
+mainnet_mev_env 84 "${__mainnet_relays}"
+set_in_env MEV_BOOST false
+output=$(run_update)
+check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
+
+echo "== Lido Obol on mainnet gets no builder URLs, as all operators need the same ones =="
+mainnet_mev_env 84 "${__mainnet_relays}"
+set_in_env CORE_FILES lighthouse.yml:geth.yml:lido-obol.yml:lido-obol-vc.yml:mev-boost.yml
+output=$(run_update)
+check_equals "EPBS_BUILDER_URLS stays empty" "" "$(get_raw_value EPBS_BUILDER_URLS)"
+check_output "it asks to agree on builder URLs" "Agree on builder URLs" "${output}"
 
 echo "== A Sepolia .env already at ENV_VERSION 73 is not migrated again =="
 sepolia_mev_env 73

@@ -3668,6 +3668,11 @@ __adjust_epbs_urls() {
       )
       ;;
     mainnet)
+      builders=(
+        ['Flashbots']="https://boost-relay.flashbots.net"
+        ['Ultra Sound']="https://relay.ultrasound.money"
+        ['Ultra Sound Filtered']="https://relay-filtered.ultrasound.money"
+      )
       ;;
   esac
 
@@ -3691,8 +3696,11 @@ __adjust_epbs_urls() {
   if [[ "${mev_relays}" =~ titanrelay ]]; then
     relay_entries+=('Titan')
   fi
-  if [[ "${mev_relays}" =~ ultrasound ]]; then
+  if [[ "${mev_relays//relay-filtered.ultrasound/}" =~ ultrasound ]]; then
     relay_entries+=('Ultra Sound')
+  fi
+  if [[ "${mev_relays}" =~ relay-filtered\.ultrasound ]]; then
+    relay_entries+=('Ultra Sound Filtered')
   fi
 
   urls='"'$'\n'
@@ -3732,6 +3740,8 @@ __migrate_env() {
   local lido_network
   local network
   local glamsterdam_migrate
+  local epbs_urls_migrate
+  local epbs_builder_urls
   local mev_boost
   local mev_relays
   local value
@@ -3835,6 +3845,24 @@ __migrate_env() {
     glamsterdam_migrate=1
   else
     glamsterdam_migrate=0
+  fi
+  epbs_urls_migrate=${glamsterdam_migrate}
+  # Mainnet gets its builder URLs before the hardfork, and keeps MEV Boost until then
+  if [[ "${network}" = "mainnet" && "${__source_ver}" -lt 85 ]]; then
+    __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
+    __get_value_from_env "EPBS_BUILDER_URLS" "${__env_file}.source" "epbs_builder_urls"
+    if [[ "${mev_boost}" = "true" && -z "${epbs_builder_urls}" ]]; then
+      if [[ "${COMPOSE_FILE}" =~ lido-obol\.yml ]]; then  # Has to be the same for all operators, who may use different relays
+        __final_msg+="\nEPBS_BUILDER_URLS in ${__env_file} is empty. Agree on builder URLs with the other operators in your cluster."
+      else
+        epbs_urls_migrate=1
+        __final_msg+="\nePBS builder URLs have been set on mainnet, for use after Glamsterdam on January 26th 2027."
+        __final_msg+="\nMEV Boost remains in use until then. You can change EPBS_BUILDER_URLS in ${__env_file} at any time."
+        __final_msg+="\nIf you pinned a client version, update it to a Glamsterdam release. Older ones do not start with builder URLs."
+      fi
+      __final_msg+="\nAestus and Titan have not announced their mainnet ePBS URLs yet. For a list of known relays, please see"
+      __final_msg+="\nhttps://ethstaker.org/epbs-relay-list.\n"
+    fi
   fi
 
   # Migrate over user settings
@@ -3960,7 +3988,7 @@ __migrate_env() {
           echo "Enabled ePBS on ${network}"
         fi
       fi
-      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
+      if [[ "${epbs_urls_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" && -z "${value}" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
         if [[ "${mev_boost}" = "true" ]]; then
           __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
@@ -4073,7 +4101,7 @@ __migrate_env() {
           __update_value_in_env "${var}" "${value}" "${__env_file}"
         fi
       fi
-      if [[ "${glamsterdam_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" ]]; then
+      if [[ "${epbs_urls_migrate}" -eq 1 && "${var}" = "EPBS_BUILDER_URLS" ]]; then
         __get_value_from_env "MEV_BOOST" "${__env_file}.source" "mev_boost"
         if [[ "${mev_boost}" = "true" ]]; then
           __get_value_from_env "MEV_RELAYS" "${__env_file}.source" "mev_relays"
@@ -7668,6 +7696,7 @@ https://builder-hoodi.pk910.de
         ;;
       mainnet)
         EPBS_BUILDER_URLS='"
+https://boost-relay.flashbots.net,
 https://builder.nflaig.net,
 https://relay.ultrasound.money,
 https://zeusrelay.xyz
@@ -7735,7 +7764,7 @@ https://zeusrelay.xyz
         builders=(
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
-#          ['Flashbots']="https://boost-relay.flashbots.net"
+          ['Flashbots']="https://boost-relay.flashbots.net"
           ['nflaig']="https://builder.nflaig.net"
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
@@ -7746,7 +7775,7 @@ https://zeusrelay.xyz
         choices=(
 #          "Aestus" "(trusted bids)" "${aestus_default}"
 #          "Bombora" "(trusted bids)" "${bombora_default}"
-#          "Flashbots" "(trusted bids)" "${flashbots_default}"
+          "Flashbots" "(trusted bids)" "${flashbots_default}"
           "nflaig" "(unfiltered, no trusted bids)" "${nflaig_default}"
           "Ultra Sound" "(unfiltered, trusted bids)" "${ultrasound_default}"
           "Ultra Sound Filtered" "(trusted bids)" "${ultrasound_filtered_default}"
@@ -7860,7 +7889,7 @@ https://zeusrelay.xyz
         builders=(
 #          ['Aestus']="https://aestus.live"
 #          ['Bombora']="https://bombora.network"
-#          ['Flashbots']="https://boost-relay.flashbots.net"
+          ['Flashbots']="https://boost-relay.flashbots.net"
           ['nflaig']="https://builder.nflaig.net"
 #          ['Titan Global']="https://global.titanrelay.xyz"
 #          ['Titan Regional']="https://regional.titanrelay.xyz"
@@ -7871,7 +7900,7 @@ https://zeusrelay.xyz
         choices=(
 #          "Aestus" "" "${aestus_default}"
 #          "Bombora" "" "${bombora_default}"
-#          "Flashbots" "" "${flashbots_default}"
+          "Flashbots" "" "${flashbots_default}"
           "nflaig" "(unfiltered)" "${nflaig_default}"
 #          "Titan Global" "(unfiltered)" "${titan_global_default}"
 #          "Titan Regional" "" "${titan_regional_default}"
