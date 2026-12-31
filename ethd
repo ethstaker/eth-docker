@@ -3892,7 +3892,13 @@ __migrate_env() {
       fi
       # Remove after Glamsterdam
       if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://hoodi.beaconstate.info ]]; then
-        value="https://hoodi.checkpoint.sigp.io"
+        value="https://beaconstate-hoodi.chainsafe.io"
+      fi
+      # Remove after Hegotá
+      # This was the default, and stopped serving the finalized state
+      if [[ "${__source_ver}" -lt "85" && "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://hoodi\.checkpoint\.sigp\.io/?$ ]]; then
+        value="https://beaconstate-hoodi.chainsafe.io"
+        echo "Changed CHECKPOINT_SYNC_URL to ${value}"
       fi
       # Remove after Glamsterdam
       if [[ "${var}" = "CHECKPOINT_SYNC_URL" && "${value}" =~ ^https://sepolia.beaconstate.info ]]; then
@@ -3981,6 +3987,21 @@ __migrate_env() {
         __final_msg+="\ntakes ~2 weeks and ~1 TB of additional space, and needs a 2 TB disk or larger. \"full\" needs more than that."
         __final_msg+="\nTo keep disk use as it is, set EL_NODE_TYPE=rolling-expiry in ${__env_file} before running \"${__me} up\"."
         __final_msg+="\nOnce backfill has started, only a resync can free up the space again.\n"
+      fi
+      # Remove after Hegotá
+      # Hoodi merged at genesis. "full" was and is a full sync there
+      if [[ "${__source_ver}" -lt "85" && "${var}" = "EL_NODE_TYPE" && "${value}" = "pre-merge-expiry"
+            && "${COMPOSE_FILE}" =~ ethrex\.yml && "${network}" = "hoodi" ]]; then
+        __final_msg+="\nWARNING: Ethrex now backfills block history with EL_NODE_TYPE=${value}. On Hoodi, that is all blocks"
+        __final_msg+="\nsince genesis, which needs additional disk space."
+        __final_msg+="\nTo keep disk use as it is, set EL_NODE_TYPE=rolling-expiry in ${__env_file} before running \"${__me} up\"."
+        __final_msg+="\nOnce backfill has started, only a resync can free up the space again.\n"
+      fi
+      # Remove after Hegotá
+      # Traefik before v3.8.2 does not know serversTransport.curvePreferences, and refuses to start
+      if [[ "${__source_ver}" -lt "85" && "${var}" = "TRAEFIK_TAG" && "${value}" =~ ^v3\.8\.[01]$ ]]; then
+        echo "Changed TRAEFIK_TAG from ${value} to v3.8"
+        value=v3.8
       fi
       # Traefik v3.8.1 is the first v3.8 to accept the post-quantum curves in traefik-utils/tls.yml
       if [[ "${__source_ver}" -lt "80" && "${var}" = "TRAEFIK_TAG" && ! "${value}" =~ ^v3\.8(\.[0-9]+)?$ ]]; then
@@ -7456,7 +7477,7 @@ __query_checkpoint_beacon() {
         CHECKPOINT_SYNC_URL="https://checkpoint-sync.sepolia.ethpandaops.io"
         ;;
       hoodi)
-        CHECKPOINT_SYNC_URL="https://hoodi.checkpoint.sigp.io"
+        CHECKPOINT_SYNC_URL="https://beaconstate-hoodi.chainsafe.io"
         ;;
       plataberget)
         CHECKPOINT_SYNC_URL="https://checkpoint-sync.plataberget.ethpandaops.io"

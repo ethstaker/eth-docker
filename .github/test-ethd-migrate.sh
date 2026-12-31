@@ -14,7 +14,9 @@
 # The stale ethlambda beacon image tag becomes latest for a .env from before ENV_VERSION 80, and
 # latest-minimal, which ethlambda v3 no longer has, becomes latest for one from before ENV_VERSION 83.
 # TRAEFIK_TAG becomes v3.8 for a .env from before ENV_VERSION 80, so the post-quantum tls.yml loads.
-# Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82.
+# Pinned Traefik v3.8.0 and v3.8.1 become v3.8 for a .env from before ENV_VERSION 85.
+# The default Hoodi checkpoint sync URL changes for a .env from before ENV_VERSION 85.
+# Ethrex nodes that start to backfill history get a warning for a .env from before ENV_VERSION 82, on Hoodi 85.
 # Lido Obol stacks get lido-obol-vc.yml and a message about Charon v2 for a .env from before ENV_VERSION 84.
 #
 # Run from the root of an eth-docker checkout. It replaces .env while it runs, and puts the original
@@ -491,9 +493,23 @@ check_output "it warns about old clients" "Old clients may no longer" "${output}
 echo "== A pinned v3.8.x TRAEFIK_TAG before ENV_VERSION 80 stays =="
 fresh_env
 set_in_env ENV_VERSION 79
+set_in_env TRAEFIK_TAG v3.8.2
+output=$(run_update)
+check_equals "v3.8.2 stays" "v3.8.2" "$(get_value TRAEFIK_TAG)"
+
+echo "== A pinned v3.8.1 TRAEFIK_TAG before ENV_VERSION 85 becomes v3.8 =="
+fresh_env
+set_in_env ENV_VERSION 84
 set_in_env TRAEFIK_TAG v3.8.1
 output=$(run_update)
-check_equals "v3.8.1 stays" "v3.8.1" "$(get_value TRAEFIK_TAG)"
+check_equals "v3.8.1 is changed" "v3.8" "$(get_value TRAEFIK_TAG)"
+
+echo "== The old default Hoodi CHECKPOINT_SYNC_URL before ENV_VERSION 85 is replaced =="
+fresh_env
+set_in_env ENV_VERSION 84
+set_in_env CHECKPOINT_SYNC_URL https://hoodi.checkpoint.sigp.io
+output=$(run_update)
+check_equals "the URL is changed" "https://beaconstate-hoodi.chainsafe.io" "$(get_value CHECKPOINT_SYNC_URL)"
 
 echo "== TRAEFIK_TAG at ENV_VERSION 80 is left alone =="
 fresh_env
@@ -515,6 +531,15 @@ check_equals "EL_NODE_TYPE is left alone" "pre-merge-expiry" "$(get_value EL_NOD
 check_output "it warns about backfill" "${__ethrex_warning}" "${output}"
 output=$(run_update --refresh-targets)  # Runs the migration although ENV_VERSION is current
 check_no_output "it does not repeat the warning at ENV_VERSION 82" "${__ethrex_warning}" "${output}"
+
+echo "== Ethrex with pre-merge-expiry on Hoodi before ENV_VERSION 85 gets a warning about backfill =="
+fresh_env
+set_in_env ENV_VERSION 84
+set_in_env NETWORK hoodi
+set_in_env CORE_FILES lighthouse.yml:ethrex.yml
+set_in_env EL_NODE_TYPE pre-merge-expiry
+output=$(run_update)
+check_output "it warns about backfill" "${__ethrex_warning}" "${output}"
 
 echo "== Ethrex with rolling-expiry gets no warning about backfill =="
 fresh_env
