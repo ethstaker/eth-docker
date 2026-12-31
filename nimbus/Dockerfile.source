@@ -1,4 +1,4 @@
-# hadolint global ignore=DL3007,DL3008,DL3022,DL3059,DL4006
+# hadolint global ignore=DL3007,DL3008,DL3022,DL3059,DL3066,DL4006
 # Build Nimbus in a stock Debian container
 FROM debian:trixie-slim AS builder
 

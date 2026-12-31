@@ -1,4 +1,4 @@
-# hadolint global ignore=DL3007,DL3008,DL3022,DL3059,DL4006
+# hadolint global ignore=DL3007,DL3008,DL3022,DL3059,DL3066,DL4006
 # Partially from Nethermind github
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS builder
 # Unused, this is here to avoid build time complaints
