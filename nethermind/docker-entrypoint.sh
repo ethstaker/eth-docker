@@ -181,14 +181,22 @@ fi
 
 case "${NODE_TYPE}" in
   archive)
-    # Nethermind's own "<network>_archive" config is this set plus the FlatDb keys below.
-    __prune="--Sync.DownloadBodiesInFastSync=false --Sync.DownloadReceiptsInFastSync=false --Sync.FastSync=false --Sync.SnapSync=false --Sync.FastBlocks=false --Pruning.Mode=None --Sync.PivotNumber=0 --Receipt.TxLookupLimit=0"
-    if [[ "${__patricia}" -eq 0 ]]; then
-      echo "Nethermind FlatDB archive node without pruning"
-      __prune+=" --FlatDb.HistoryEnabled=true --FlatDb.PersistenceWriteBufferFloor=67108864"
-    else
+    if [[ "${__patricia}" -eq 1 ]]; then
+      __prune="--Sync.DownloadBodiesInFastSync=false --Sync.DownloadReceiptsInFastSync=false --Sync.FastSync=false --Sync.SnapSync=false --Sync.FastBlocks=false --Pruning.Mode=None --Sync.PivotNumber=0 --Receipt.TxLookupLimit=0"
       echo "Nethermind legacy archive node without pruning"
       echo "Consider a FlatDB archive node instead"
+    else
+      case "${NETWORK}" in
+        mainnet|gnosis)
+          echo "Nethermind FlatDB archive node without pruning. A new node will sync from snapshot."
+          __network="--config ${NETWORK}_archive"
+          __prune="--Init.BaseDbPath=nethermind_db/${NETWORK} --Snapshot.Enabled true"
+          ;;
+        *)
+          echo "Nethermind FlatDB archive node without pruning"
+          __prune="--Sync.DownloadBodiesInFastSync=false --Sync.DownloadReceiptsInFastSync=false --Sync.FastSync=false --Sync.SnapSync=false --Sync.FastBlocks=false --Pruning.Mode=None --Sync.PivotNumber=0 --Receipt.TxLookupLimit=0 --FlatDb.HistoryEnabled=true --FlatDb.PersistenceWriteBufferFloor=67108864"
+          ;;
+      esac
     fi
     __ere_from=0
     ;;
@@ -288,8 +296,8 @@ fi
 # EraE import
 __ere=""
 if [[ -n "${ERE_URL}" && -z "${config_dir_path}" ]]; then  # Named network
-  if [[ "${NODE_TYPE}" = "rolling-expiry" ]]; then
-    echo "Nethermind is configured for ${NODE_TYPE}, skipping EraE import."
+  if [[ "${NODE_TYPE}" = "rolling-expiry" || ( "${NODE_TYPE}" = "archive" && "${NETWORK}" =~ ^(mainnet|gnosis)$ && "${__patricia}" -eq 0 ) ]]; then
+    echo "Nethermind is configured for ${NODE_TYPE} on ${NETWORK}, skipping EraE import."
   else
     __ere="--erae-importdirectory /var/lib/nethermind/ere --erae-remotebaseurl ${ERE_URL} --erae-from ${__ere_from}"
     __prune=${__prune//--History.Pruning=UseAncientBarriers/}  # Not compatible with EraE import
