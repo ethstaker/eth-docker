@@ -9,12 +9,13 @@ failures=0
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 export PROPOSER_CONFIG_FILE="${tmp}/proposer-config.json"
+export CHARON_PROPOSER_CONFIG_FILE="${PROPOSER_CONFIG_FILE}"
 export NETWORK=hoodi MEV_BOOST=false EPBS_BUILDERS=true FEE_RECIPIENT=0xAb CL_NODE=http://charon:3600 CHARON_VC=true
 export ENABLE_DIST_ATTESTATION_AGGR=true DEFAULT_GRAFFITI=true DOPPELGANGER=false WEB3SIGNER=false BEACON_STATS_API=""
 
 mkdir "${tmp}/bin"
 # shellcheck disable=SC2016  # The stub expands these
-printf '#!/usr/bin/env bash\necho "ARGS $*"\nenv | grep ^CHARON_PROPOSER || true\n' >"${tmp}/bin/charon"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nenv | grep ^CHARON_PROPOSER_CONFIG_BUILDER || true\n' >"${tmp}/bin/charon"
 chmod +x "${tmp}/bin/charon"
 
 for client in lighthouse lodestar nimbus prysm teku; do

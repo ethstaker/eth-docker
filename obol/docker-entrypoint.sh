@@ -4,7 +4,7 @@ set -Eeuo pipefail
 # Charon 2.x writes the proposer config from CHARON_PROPOSER_CONFIG_* only if it doesn't exist yet. Until all
 # operators have signed it, .env is in charge, so have Charon write it again on every start
 
-__proposer_config="${PROPOSER_CONFIG_FILE:-/opt/charon/.charon/vc-config/proposer-config.json}"
+__proposer_config="${CHARON_PROPOSER_CONFIG_FILE}"
 
 __normalize_int() {
   local v=$1
@@ -24,7 +24,7 @@ if grep -qsE '"revision":[[:space:]]*0[[:space:]]*(,|$)' "${__proposer_config}";
   echo "The proposer config is unsigned, creating it again from .env"
   if ! rm -f "${__proposer_config}"; then
     echo "WARNING: Could not remove ${__proposer_config}. Charon keeps using it, and changes in .env have no effect."
-    echo "The user with UID $(id -u) needs write access to .eth/vc-config"
+    echo "The user with UID $(id -u) needs write access to obol/vc-config"
   fi
 elif [[ -f "${__proposer_config}" ]]; then
   echo "Found a proposer config that is not unsigned. It overrides the EPBS_ settings in .env"
