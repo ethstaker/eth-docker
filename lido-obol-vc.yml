@@ -1,0 +1,11 @@
+# Connects the validator client to Charon. Use together with lido-obol.yml and a validator client.
+# Not in lido-obol.yml because that file also has to work without a validator client, for the DKG
+services:
+  validator:
+    environment:
+      - CHARON_VC=true
+      - CL_NODE=${CL_NODE}
+      - FEE_RECIPIENT=${FEE_RECIPIENT}
+    volumes:
+      - .eth/vc-config:/var/lib/charon/vc-config:ro
+      - ./obol/vc-proposer-config.sh:/usr/local/bin/vc-proposer-config.sh:ro

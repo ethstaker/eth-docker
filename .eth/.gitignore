@@ -4,6 +4,7 @@
 !ethdo
 !exit_messages
 !validator_keys
+!vc-config
 !lido_ejector
 !dkg_output
 !.gitignore

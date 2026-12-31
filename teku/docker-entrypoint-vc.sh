@@ -86,6 +86,12 @@ else
   __doppel=""
 fi
 
+# Behind Charon, use the values of its proposer config
+if [[ "${CHARON_VC:-}" = "true" ]]; then
+  # shellcheck source=/dev/null
+  source /usr/local/bin/vc-proposer-config.sh teku
+fi
+
 # Check whether we should register with MEV Boost
 if [[ "${MEV_BOOST}" = "true" ]]; then
   if [[ "$(__normalize_int "${EPBS_BUILD_FACTOR}")" =~ ^(0|local)$ ]]; then
